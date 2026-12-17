@@ -42,8 +42,9 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
-      <header className="bg-arctic-shell text-white border-b border-slate-800 sticky top-0 z-40">
+    <div className="min-h-screen flex flex-col bg-[#060B18] text-slate-100 relative overflow-x-hidden">
+      <div className="pointer-events-none fixed -top-40 left-1/4 w-[32rem] h-[32rem] rounded-full bg-arctic-accent/15 blur-3xl" />
+      <header className="bg-slate-950/80 backdrop-blur-xl text-white border-b border-white/10 sticky top-0 z-40">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-8">
             <button
@@ -131,7 +132,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 relative z-10">
         {activeTab === 'landing' && (
           <LandingView
             firewallEnabled={firewallEnabled}
@@ -139,18 +140,22 @@ export default function App() {
             onNavigate={setActiveTab}
           />
         )}
-        {activeTab === 'contract' && <ContractView contract={contract} onChange={setContract} />}
-        {activeTab === 'sandbox' && (
-          <SandboxView contract={contract} firewallEnabled={firewallEnabled} />
-        )}
-        {activeTab === 'benchmarks' && <BenchmarksView />}
         {activeTab === 'stories' && <StoriesView />}
+        {(activeTab === 'contract' || activeTab === 'sandbox' || activeTab === 'benchmarks') && (
+          <div className="rounded-2xl bg-slate-50/95 text-slate-900 p-6 sm:p-8 shadow-2xl border border-white/10">
+            {activeTab === 'contract' && <ContractView contract={contract} onChange={setContract} />}
+            {activeTab === 'sandbox' && (
+              <SandboxView contract={contract} firewallEnabled={firewallEnabled} />
+            )}
+            {activeTab === 'benchmarks' && <BenchmarksView />}
+          </div>
+        )}
       </main>
 
-      <footer className="border-t border-slate-200 bg-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+      <footer className="border-t border-white/10 bg-slate-950/80 backdrop-blur">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
           <span>LeashGuard — Deterministic Agent Firewall</span>
-          <span>Arctic Zero-Trust Console • MIT License</span>
+          <span>Arctic Zero-Trust 3D Console • MIT License</span>
         </div>
       </footer>
     </div>
