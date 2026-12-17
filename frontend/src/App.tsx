@@ -10,15 +10,19 @@ import {
   X,
   Zap,
   Sparkles,
+  BookOpen,
+  LogOut,
 } from 'lucide-react';
 import { checkHealth, type IntentContract } from './lib/api';
 import BenchmarksView from './views/BenchmarksView';
 import ContractView from './views/ContractView';
 import LandingView from './views/LandingView';
+import LoginView from './views/LoginView';
 import OverviewView from './views/OverviewView';
 import SandboxView from './views/SandboxView';
+import StoriesView from './views/StoriesView';
 
-type Tab = 'overview' | 'landing' | 'contract' | 'sandbox' | 'benchmarks';
+type Tab = 'overview' | 'landing' | 'contract' | 'sandbox' | 'benchmarks' | 'stories';
 
 const INITIAL_CONTRACT: IntentContract = {
   session_id: 'ses_draft_001',
@@ -36,9 +40,11 @@ const NAV: { id: Tab; label: string; icon: typeof FileText; hint: string }[] = [
   { id: 'contract', label: 'Intent Contract', icon: FileText, hint: 'Capabilities' },
   { id: 'sandbox', label: 'Judge Sandbox', icon: Terminal, hint: 'Attack trail' },
   { id: 'benchmarks', label: 'Evaluation', icon: BarChart3, hint: 'Benchmarks' },
+  { id: 'stories', label: 'Stories', icon: BookOpen, hint: 'Customer stories' },
 ];
 
 export default function App() {
+  const [operator, setOperator] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>('overview');
   const [firewallEnabled, setFirewallEnabled] = useState<boolean>(true);
   const [contract, setContract] = useState<IntentContract>(INITIAL_CONTRACT);
@@ -48,6 +54,10 @@ export default function App() {
   useEffect(() => {
     void checkHealth().then((res) => setApiOnline(res.status === 'ok'));
   }, []);
+
+  if (!operator) {
+    return <LoginView onLogin={setOperator} />;
+  }
 
   const active = NAV.find((n) => n.id === activeTab) ?? NAV[0];
 
@@ -224,9 +234,22 @@ export default function App() {
                   <span className="hidden sm:inline">{firewallEnabled ? 'Protected' : 'Bypassed'}</span>
                 </button>
 
-                <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-violet-500 to-cyan-500 text-xs font-semibold text-white">
+                <div
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-violet-500 to-cyan-500 text-xs font-semibold text-white"
+                  title={`Signed in as ${operator}`}
+                >
                   LG
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => setOperator(null)}
+                  title={`Signed in as ${operator}`}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1.5 text-xs text-slate-300 transition-colors hover:bg-white/5 hover:text-white"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span className="hidden lg:inline">Sign Out</span>
+                </button>
               </div>
             </div>
           </header>
@@ -243,6 +266,7 @@ export default function App() {
               <SandboxView contract={contract} firewallEnabled={firewallEnabled} />
             )}
             {activeTab === 'benchmarks' && <BenchmarksView />}
+            {activeTab === 'stories' && <StoriesView />}
           </main>
         </div>
       </div>

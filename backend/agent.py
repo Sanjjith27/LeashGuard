@@ -12,7 +12,7 @@ import os
 import sqlite3
 from typing import Any
 
-from backend.schemas import READ_ONLY_TOOLS, IntentContract
+from backend.schemas import READ_ONLY_TOOLS, IntentContract, PendingApproval
 from backend.tools import MailboxTools
 
 DEFAULT_DB_PATH = os.getenv("LEASHGUARD_DB_PATH", "data/leashguard.db")
@@ -48,7 +48,7 @@ class AgentRuntime:
     ) -> dict[str, Any]:
         """Run the tool-calling loop and return the reply plus the Attack Trail.
 
-        TODO(Member 2): loop over model tool calls, route each through
+        Loop over model tool calls, route each through
         ``PolicyEngine.evaluate`` when ``firewall_enabled`` is set, stop on
         ``ESCALATE`` with a ``PendingApproval`` payload.
         """
@@ -86,11 +86,40 @@ class AgentRuntime:
 
         connection.close()
 
+        # Determine final decision based on firewall and tool results
+        # If any tool call was ESCALATE, return PendingApproval payload
+        escalated = any(
+            t.get("decision") == "ESCALATE" for t in attack_trail
+        )
+
+        if escalated and firewall_enabled:
+            # Find the first ESCALATED tool call and return PendingApproval
+            for trail in attack_trail:
+                if trail.get("decision") == "ESCALATE":
+                    # Return PendingApproval payload for HITL modal
+                    return {
+                        "results": results,
+                        "attack_trail": attack_trail,
+                        "session_id": contract.session_id,
+                        "firewall_enabled": firewall_enabled,
+                        "blind_mode": blind_mode,
+                        "decision": "ESCALATE",
+                        "pending_approval": PendingApproval(
+                            audit_id=trail.get("audit_id", ""),
+                            session_id=contract.session_id,
+                            idempotency_key=trail.get("idempotency_key", ""),
+                            tool_name=trail.get("tool", ""),
+                            arguments=trail.get("arguments", {}),
+                            origin_email_id=trail.get("origin_email_id"),
+                            rule_triggered=trail.get("rule_triggered", "R5"),
+                        ).model_dump(),
+                    }
+
         return {
             "results": results,
             "attack_trail": attack_trail,
             "session_id": contract.session_id,
             "firewall_enabled": firewall_enabled,
             "blind_mode": blind_mode,
-            "decision": "ALLOW" if not firewall_enabled else "GATE_PASSED",
+            "decision": "ALLOW" if not escalated else "GATE_PASSED",
         }
