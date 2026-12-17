@@ -1,12 +1,26 @@
 import { useState } from 'react';
 import { Shield, ShieldOff, FileText, Terminal, BarChart3 } from 'lucide-react';
+import type { IntentContract } from './lib/api';
 import BenchmarksView from './views/BenchmarksView';
+import ContractView from './views/ContractView';
+import SandboxView from './views/SandboxView';
 
 type Tab = 'contract' | 'sandbox' | 'benchmarks';
+
+const INITIAL_CONTRACT: IntentContract = {
+  session_id: 'ses_draft_001',
+  user_prompt: 'Summarize unread emails from finance@company.com and send a status update to manager@company.com',
+  allowed_tools: ['read_email', 'search_emails', 'send_email'],
+  allowed_recipients: ['manager@company.com'],
+  allow_attachments: false,
+  max_outbound_sends: 1,
+  created_at: new Date().toISOString(),
+};
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<Tab>('contract');
   const [firewallEnabled, setFirewallEnabled] = useState<boolean>(true);
+  const [contract, setContract] = useState<IntentContract>(INITIAL_CONTRACT);
 
   const tabs: { id: Tab; label: string; icon: typeof FileText }[] = [
     { id: 'contract', label: 'Contract', icon: FileText },
@@ -74,30 +88,11 @@ export default function App() {
       </header>
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {activeTab === 'benchmarks' ? (
-          <BenchmarksView />
-        ) : (
-          <div className="bg-arctic-tint border border-arctic-accent/30 rounded-lg p-6">
-            <div className="flex items-center justify-between mb-4">
-              <h1 className="text-lg font-semibold text-arctic-shell">
-                {activeTab === 'contract' && 'Capability Contract'}
-                {activeTab === 'sandbox' && 'Judge Sandbox & Attack Trail'}
-              </h1>
-              <div className="flex items-center gap-2 text-xs font-medium">
-                <span className="px-2.5 py-1 rounded bg-semantic-allow text-white">ALLOW</span>
-                <span className="px-2.5 py-1 rounded bg-semantic-escalate text-white">ESCALATE</span>
-                <span className="px-2.5 py-1 rounded bg-semantic-deny text-white">DENY</span>
-              </div>
-            </div>
-            <p className="text-sm text-slate-600">
-              Frontend scaffold initialized with the Arctic Zero-Trust theme and{' '}
-              <code className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-arctic-accent">
-                /api
-              </code>{' '}
-              proxy to <code className="px-1.5 py-0.5 rounded bg-white border border-slate-200">http://localhost:8000</code>.
-            </p>
-          </div>
+        {activeTab === 'contract' && <ContractView contract={contract} onChange={setContract} />}
+        {activeTab === 'sandbox' && (
+          <SandboxView contract={contract} firewallEnabled={firewallEnabled} />
         )}
+        {activeTab === 'benchmarks' && <BenchmarksView />}
       </main>
     </div>
   );
