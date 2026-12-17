@@ -1,4 +1,4 @@
-# Mandate
+# LeashGuard
 
 Deterministic agent firewall — capability-based execution control for tool-using AI agents.
 

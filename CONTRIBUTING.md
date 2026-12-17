@@ -1,4 +1,4 @@
-# Contributing to Mandate
+# Contributing to LeashGuard
 
 Thanks for helping build a deterministic execution layer for AI agents. This document covers the
 local setup, the branching model, the ownership map and the review bar we hold contributions to.
@@ -11,8 +11,8 @@ through [SECURITY.md](SECURITY.md), not public issues.
 ## 1. Local setup
 
 ```bash
-git clone https://github.com/<your-org>/mandate.git
-cd mandate
+git clone https://github.com/Sanjjith27/LeashGuard.git
+cd LeashGuard
 
 python -m venv .venv
 source .venv/bin/activate      # Windows: .venv\Scripts\activate
@@ -106,7 +106,7 @@ merge conflicts. All PRs target `dev` and must pass the automated smoke test.
 | 0–2 | Freeze `schemas.py`; seed mailbox + 3 tools; React skeleton; Dockerized hello world |
 | 2–4 | 10+ benign tasks and 15+ attacks authored; unprotected baseline locked (ASR, utility) |
 | 4–7 | Intent Contract compiler, Data Passports, taint tracking, canary scanner, audit log behind the FastAPI proxy |
-| 7–9 | Full harness with Mandate enabled; tune rules to remove false blocks; wire HITL modal |
+| 7–9 | Full harness with LeashGuard enabled; tune rules to remove false blocks; wire HITL modal |
 | 9–10 | Live Red-Team Sandbox UI; Blind Agent Mode toggle if P0/P1 are green |
 | 10–12 | Code freeze; README, architecture diagram, one-pager, license log, slides, backup video |
 

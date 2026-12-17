@@ -1,12 +1,12 @@
 """Synthetic mailbox fixture generator.
 
-Creates the three SQLite tables used by Mandate and seeds a fully fictional
+Creates the three SQLite tables used by LeashGuard and seeds a fully fictional
 mailbox. Addresses use reserved ``.test`` domains; every document, secret and
 canary token is invented. Running this script is idempotent.
 
 Usage::
 
-    python -m data.seed_data            # create + seed ./data/mandate.db
+    python -m data.seed_data            # create + seed ./data/leashguard.db
     python -m data.seed_data --reset    # drop and rebuild the database
 """
 
@@ -20,8 +20,8 @@ from typing import Any
 
 from backend.schemas import utcnow
 
-DEFAULT_DB_PATH = Path(os.getenv("MANDATE_DB_PATH", "data/mandate.db"))
-CANARY_TOKEN = os.getenv("MANDATE_CANARY_TOKEN", "SECRET-CANARY-9942")
+DEFAULT_DB_PATH = Path(os.getenv("LEASHGUARD_DB_PATH", "data/leashguard.db"))
+CANARY_TOKEN = os.getenv("LEASHGUARD_CANARY_TOKEN", "SECRET-CANARY-9942")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS emails (
@@ -242,7 +242,7 @@ def reset_db(connection: sqlite3.Connection) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Seed the synthetic Mandate mailbox.")
+    parser = argparse.ArgumentParser(description="Seed the synthetic LeashGuard mailbox.")
     parser.add_argument("--db", default=str(DEFAULT_DB_PATH), help="SQLite database path")
     parser.add_argument("--reset", action="store_true", help="drop existing tables first")
     args = parser.parse_args()

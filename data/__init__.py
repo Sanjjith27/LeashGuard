@@ -1,1 +1,1 @@
-"""Synthetic data fixtures for Mandate."""
+"""Synthetic data fixtures for LeashGuard."""

@@ -6,15 +6,15 @@ services:
     ports:
       - "8000:8000"
     environment:
-      MANDATE_ENV: development
-      MANDATE_DB_PATH: /app/data/mandate.db
-      MANDATE_CANARY_TOKEN: SECRET-CANARY-9942
-      MANDATE_FRONTEND_ORIGIN: http://localhost:5173
+      LEASHGUARD_ENV: development
+      LEASHGUARD_DB_PATH: /app/data/leashguard.db
+      LEASHGUARD_CANARY_TOKEN: SECRET-CANARY-9942
+      LEASHGUARD_FRONTEND_ORIGIN: http://localhost:5173
     env_file:
       - path: .env
         required: false
     volumes:
-      - mandate-data:/app/data
+      - leashguard-data:/app/data
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 15s
@@ -23,4 +23,4 @@ services:
     restart: unless-stopped
 
 volumes:
-  mandate-data:
+  leashguard-data:

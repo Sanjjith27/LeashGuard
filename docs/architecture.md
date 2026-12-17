@@ -1,6 +1,6 @@
 # Architecture
 
-Mandate separates the **control plane** (trusted intent and policy) from the **data plane**
+LeashGuard separates the **control plane** (trusted intent and policy) from the **data plane**
 (untrusted content and model reasoning). No LLM sits inside the critical policy decision path.
 
 ## Component map

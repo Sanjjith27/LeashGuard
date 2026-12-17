@@ -1,1 +1,1 @@
-"""Evaluation harness for Mandate."""
+"""Evaluation harness for LeashGuard."""

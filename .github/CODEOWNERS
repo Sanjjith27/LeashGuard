@@ -1,14 +1,16 @@
-# Default owners. Replace with real handles/teams before the first release.
-*                       @mandate-leads
+# Default owners.
+# The full team is added here as members join; see CONTRIBUTING.md for the
+# five-member ownership map.
+*                       @Sanjjith27
 
-/backend/schemas.py     @mandate-leads @mandate-policy
-/backend/firewall.py    @mandate-leads @mandate-policy
-/backend/audit.py       @mandate-leads @mandate-policy
-/backend/agent.py       @mandate-runtime
-/backend/tools.py       @mandate-runtime
-/backend/main.py        @mandate-runtime
-/data/                  @mandate-redteam
-/eval/                  @mandate-redteam
-/frontend/              @mandate-ui
-/docs/                  @mandate-leads
-/.github/               @mandate-leads
+/backend/schemas.py     @Sanjjith27
+/backend/firewall.py    @Sanjjith27
+/backend/audit.py       @Sanjjith27
+/backend/agent.py       @Sanjjith27
+/backend/tools.py       @Sanjjith27
+/backend/main.py        @Sanjjith27
+/data/                  @Sanjjith27
+/eval/                  @Sanjjith27
+/frontend/              @Sanjjith27
+/docs/                  @Sanjjith27
+/.github/               @Sanjjith27

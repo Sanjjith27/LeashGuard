@@ -1,4 +1,4 @@
-"""FastAPI application for Mandate.
+"""FastAPI application for LeashGuard.
 
 Endpoints mirror the control plane: compile a contract, run the agent, resolve
 human approvals, inject sandbox attacks and read benchmark metrics.
@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from backend.schemas import IntentContract
 
 app = FastAPI(
-    title="Mandate",
+    title="LeashGuard",
     description="Deterministic agent firewall — capability-based execution control.",
     version="0.1.0",
 )
@@ -59,7 +59,7 @@ def _not_implemented(owner: str) -> HTTPException:
 @app.get("/health", tags=["ops"])
 def health() -> dict[str, str]:
     """Liveness probe used by Docker and CI."""
-    return {"status": "ok", "service": "mandate", "version": app.version}
+    return {"status": "ok", "service": "leashguard", "version": app.version}
 
 
 @app.post("/api/contract", response_model=IntentContract, tags=["control-plane"])

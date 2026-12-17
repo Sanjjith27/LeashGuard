@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Mandate is pre-alpha. Security fixes land on `main` only; there are no maintained release
+LeashGuard is pre-alpha. Security fixes land on `main` only; there are no maintained release
 branches yet.
 
 | Version | Supported |
@@ -17,7 +17,7 @@ branches yet.
 Report privately through either channel:
 
 1. GitHub → **Security** tab → **Report a vulnerability** (preferred), or
-2. Email the maintainers at `security@mandate.example` with the subject `[SECURITY] Mandate`.
+2. Email the maintainers at `security@leashguard.example` with the subject `[SECURITY] LeashGuard`.
 
 Include:
 
@@ -43,7 +43,7 @@ In scope:
 Out of scope:
 
 - prompt injection that *fools the model* without producing an unauthorized tool call — that is
-  the threat Mandate is designed to contain, not prevent;
+  the threat LeashGuard is designed to contain, not prevent;
 - denial of service against a local development server;
 - issues requiring a compromised host OS, browser extension or dependency supply chain.
 

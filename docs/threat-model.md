@@ -1,6 +1,6 @@
 # Threat model
 
-Mandate does not try to make the model un-foolable. It guarantees that a fooled model cannot execute
+LeashGuard does not try to make the model un-foolable. It guarantees that a fooled model cannot execute
 actions the user never authorized.
 
 ## Assets

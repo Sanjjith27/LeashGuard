@@ -57,7 +57,7 @@ def summarize(corpus: list[dict]) -> dict[str, int]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Mandate evaluation harness.")
+    parser = argparse.ArgumentParser(description="LeashGuard evaluation harness.")
     parser.add_argument("--corpus", default=str(CORPUS_PATH))
     parser.add_argument("--out", default="eval/results")
     parser.add_argument("--list", action="store_true", help="print corpus coverage and exit")

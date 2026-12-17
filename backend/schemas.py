@@ -1,4 +1,4 @@
-"""Frozen data contracts shared by every Mandate module.
+"""Frozen data contracts shared by every LeashGuard module.
 
 These models are the integration boundary between the policy engine, the agent
 runtime, the audit store and the frontend. Treat them as frozen: any change

@@ -34,7 +34,7 @@ pnpm-debug.log*
 *.sqlite
 *.sqlite3
 *.db
-mandate.db
+leashguard.db
 data/runtime/
 eval/results/
 eval/*.csv

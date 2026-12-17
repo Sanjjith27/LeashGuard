@@ -1,11 +1,11 @@
 [project]
-name = "mandate"
+name = "leashguard"
 version = "0.1.0"
 description = "Deterministic agent firewall: capability-based execution control for tool-using AI agents."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
-authors = [{ name = "Mandate Contributors" }]
+authors = [{ name = "sutharson", email = "sutharson@users.noreply.github.com" }]
 keywords = ["ai-agents", "prompt-injection", "security", "fastapi", "llm"]
 classifiers = [
   "Development Status :: 2 - Pre-Alpha",
@@ -16,8 +16,8 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/<your-org>/mandate"
-Issues = "https://github.com/<your-org>/mandate/issues"
+Homepage = "https://github.com/Sanjjith27/LeashGuard"
+Issues = "https://github.com/Sanjjith27/LeashGuard/issues"
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

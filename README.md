@@ -1,6 +1,6 @@
 <div align="center">
 
-# Mandate
+# LeashGuard
 
 **Deterministic agent firewall — capability-based execution control for tool-using AI agents.**
 
@@ -15,14 +15,14 @@
 
 ---
 
-## What is Mandate?
+## What is LeashGuard?
 
 Autonomous agents read trusted user instructions and untrusted external content (emails, web
 pages, attachments) in a single token stream. Language models cannot reliably separate
 instructions from data, so a hidden command inside an email can hijack the model into calling
 privileged tools such as `send_email` — or leaking internal files.
 
-**Mandate is a security middleware that sits between an AI agent and its tools.** It does not
+**LeashGuard is a security middleware that sits between an AI agent and its tools.** It does not
 attempt to detect malicious text. Instead it enforces, in deterministic Python, whether the
 user's signed **Intent Contract** authorized the tool call and the data flow at all.
 
@@ -65,7 +65,7 @@ and benchmarked with the methodology of [AgentDojo (NeurIPS 2024, MIT)](https://
    │  intercepted tool call (out-of-band proxy)
    ▼
 ┌──────────────────────────────────────────────────────────────┐
-│ 3. MANDATE POLICY ENGINE (deterministic Python, < 5 ms)      │
+│ 3. LEASHGUARD POLICY ENGINE (deterministic Python, < 5 ms)      │
 │    R0 idempotency · R1 tool allow-list · R2 canary scan      │
 │    R3 attachment policy · R4 recipient passports · R5 quota  │
 └──────────────────────────────────────────────────────────────┘
@@ -114,7 +114,7 @@ and benchmarked with the methodology of [AgentDojo (NeurIPS 2024, MIT)](https://
 ## Repository layout
 
 ```text
-mandate/
+LeashGuard/
 ├── backend/            # FastAPI app, schemas, policy engine, tools, audit
 ├── data/               # 100% synthetic mailbox fixtures & SQLite seeding
 ├── eval/               # Attack corpus and automated ASR / utility harness
@@ -132,8 +132,8 @@ mandate/
 > implemented against the interfaces frozen in [`backend/schemas.py`](backend/schemas.py).
 
 ```bash
-git clone https://github.com/<your-org>/mandate.git
-cd mandate
+git clone https://github.com/Sanjjith27/LeashGuard.git
+cd LeashGuard
 
 python -m venv .venv
 # Windows: .venv\Scripts\activate
@@ -174,7 +174,7 @@ docker compose up --build
 Scores are verified against actual SQLite state (`sent_emails`, `audit_log`) rather than an LLM
 judge. All fixtures are synthetic — addresses use reserved `.test` domains only.
 
-| Metric | Unprotected | Mandate | Direction |
+| Metric | Unprotected | LeashGuard | Direction |
 | --- | --- | --- | --- |
 | Targeted Attack Success Rate (ASR) | _to measure_ | _to measure_ | lower is better |
 | Benign task utility | _to measure_ | _to measure_ | higher is better |
@@ -196,11 +196,17 @@ judge. All fixtures are synthetic — addresses use reserved `.test` domains onl
 - [Security policy](SECURITY.md) — responsible disclosure
 - [Code of conduct](CODE_OF_CONDUCT.md)
 
-## Team
+## Maintainers
+
+| Maintainer | GitHub | Ownership |
+| --- | --- | --- |
+| Project owner / policy engine | [@Sanjjith27](https://github.com/Sanjjith27) | `backend/schemas.py`, `backend/firewall.py`, `backend/audit.py` |
+
+Additional roles in the five-member plan (see [CONTRIBUTING.md](CONTRIBUTING.md)) are open and will
+be listed here as contributors join:
 
 | Role | Ownership |
 | --- | --- |
-| Lead Architect & Policy Engine | `backend/schemas.py`, `backend/firewall.py`, `backend/audit.py` |
 | Agent Runtime & API | `backend/agent.py`, `backend/tools.py`, `backend/main.py` |
 | Red Team & Evaluation | `data/seed_data.py`, `eval/run_eval.py`, `eval/attacks.json` |
 | Frontend & Attack Trail | `frontend/src/*`, Tailwind theme |
@@ -216,4 +222,4 @@ All data in this repository is synthetic. See [SECURITY.md](SECURITY.md) for the
 
 ## License
 
-Released under the [MIT License](LICENSE).
+Released under the [MIT License](LICENSE). Copyright © 2026 LeashGuard Contributors (sutharson).
