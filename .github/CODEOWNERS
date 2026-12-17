@@ -2,30 +2,30 @@
 # The full team is added here as members join; see CONTRIBUTING.md for the
 # five-member ownership map.
 #
-# Handles are added as they are confirmed. Placeholder usernames are ignored by
-# GitHub, so unconfirmed owners fall back to the repository owner below.
+# Every area lists its role owner plus the repository owner, so an unattended
+# PR never goes unreviewed.
 *                       @Sanjjith27
 
-# Role 1 — Rohith: Lead Architect & Policy Engine
-/backend/schemas.py     @Sanjjith27
-/backend/firewall.py    @Sanjjith27
-/backend/audit.py       @Sanjjith27
+# Role 1 — Rohith (@rohith): Lead Architect & Policy Engine
+/backend/schemas.py     @rohith @Sanjjith27
+/backend/firewall.py    @rohith @Sanjjith27
+/backend/audit.py       @rohith @Sanjjith27
 
-# Role 2 — Mano: Agent Runtime & FastAPI
-/backend/agent.py       @Sanjjith27
-/backend/tools.py       @Sanjjith27
-/backend/main.py        @Sanjjith27
+# Role 2 — Mano (@mano): Agent Runtime & FastAPI
+/backend/agent.py       @mano @Sanjjith27
+/backend/tools.py       @mano @Sanjjith27
+/backend/main.py        @mano @Sanjjith27
 
-# Role 3 — Sukumar: Red Team & Evaluation
-/data/                  @Sanjjith27
-/eval/                  @Sanjjith27
+# Role 3 — Sukumar (@sukumar): Red Team & Evaluation
+/data/                  @sukumar @Sanjjith27
+/eval/                  @sukumar @Sanjjith27
 
 # Role 4 — Saranteja (@saran) & Sanjjith (@Sanjjith27): Frontend & Attack Trail
 /frontend/              @saran @Sanjjith27
 
-# Role 5 — Vijayan: DevOps, QA & Pitch
-/docs/                  @Sanjjith27
-/docker-compose.yml     @Sanjjith27
-/README.md              @Sanjjith27
+# Role 5 — Vijayan (@vijayan): DevOps, QA & Pitch
+/docs/                  @vijayan @Sanjjith27
+/docker-compose.yml     @vijayan @Sanjjith27
+/README.md              @vijayan @Sanjjith27
 
 /.github/               @Sanjjith27

@@ -206,11 +206,11 @@ Team roles in the five-member plan (see [CONTRIBUTING.md](CONTRIBUTING.md)):
 
 | # | Role | Assignee | Ownership |
 | --- | --- | --- | --- |
-| 1 | Lead Architect & Policy Engine | Rohith | `backend/schemas.py`, `backend/firewall.py`, `backend/audit.py` |
-| 2 | Agent Runtime & API | Mano | `backend/agent.py`, `backend/tools.py`, `backend/main.py` |
-| 3 | Red Team & Evaluation | Sukumar | `data/seed_data.py`, `eval/run_eval.py`, `eval/attacks.json` |
+| 1 | Lead Architect & Policy Engine | Rohith ([@rohith](https://github.com/rohith)) | `backend/schemas.py`, `backend/firewall.py`, `backend/audit.py` |
+| 2 | Agent Runtime & API | Mano ([@mano](https://github.com/mano)) | `backend/agent.py`, `backend/tools.py`, `backend/main.py` |
+| 3 | Red Team & Evaluation | Sukumar ([@sukumar](https://github.com/sukumar)) | `data/seed_data.py`, `eval/run_eval.py`, `eval/attacks.json` |
 | 4 | Frontend & Attack Trail | Saranteja ([@saran](https://github.com/saran)) & Sanjjith ([@Sanjjith27](https://github.com/Sanjjith27)) | `frontend/src/*`, Tailwind theme |
-| 5 | DevOps, QA & Pitch | Vijayan | `docker-compose.yml`, docs, deployment, demo video |
+| 5 | DevOps, QA & Pitch | Vijayan ([@vijayan](https://github.com/vijayan)) | `docker-compose.yml`, docs, deployment, demo video |
 
 ## Attribution
 
