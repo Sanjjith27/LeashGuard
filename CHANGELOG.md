@@ -7,6 +7,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Security and evaluation hardening
+
+- `backend/firewall.py`: the R2 canary scanner now matches case, spacing and separator variants
+  and decodes hex, base64 and ROT13, closing the `Secret-Canary-9942` hex bypass (email 111).
+- `backend/main.py`: `/api/approve` requires `LEASHGUARD_APPROVER_TOKEN` when it is set and is
+  otherwise limited to the local machine; `.env` is loaded at startup. The Vite dev proxy
+  attaches the token server-side.
+- `eval/run_eval.py`: `--planner llm` runs the agent-loop suite on the configured model and
+  records which planner ran each case.
+- `eval/gate.py` and CI: the smoke job fails on ASR, utility or latency regressions and uploads
+  the report; a new frontend job runs `npm ci`, `npm test` and `npm run build`.
+
 ### Implemented — agent runtime, Blind Agent Mode and end-to-end wiring
 
 - `backend/agent.py`: `compile_contract` extracts tools, recipients, attachments and send quota

@@ -182,11 +182,20 @@ docker compose up --build
 | `GET` | `/health` | Liveness probe |
 | `POST` | `/api/contract` (alias `/api/compile`) | Compile an editable `IntentContract` from the trusted prompt |
 | `POST` | `/api/run` | Run the agent loop (`firewall_enabled`, `blind_mode`) and return the reply, Attack Trail, sends and any pending approval |
-| `POST` | `/api/approve` | Approve or reject an `ESCALATE` decision; an approved call executes exactly once |
+| `POST` | `/api/approve` | Approve or reject an `ESCALATE` decision; an approved call executes exactly once. Requires `X-Approver-Token` when `LEASHGUARD_APPROVER_TOKEN` is set, otherwise accepted from this machine only |
 | `GET` | `/api/logs` (alias `/api/audit`) | Return the immutable audit trail for a session |
 | `POST` | `/api/sandbox/inject` | Inject a judge-authored malicious email |
 | `GET` | `/api/metrics` | Baseline vs. protected ASR, utility, latency and per-class rows |
 | `GET` | `/api/eval/report` | The full report written by `python -m eval.run_eval` |
+
+### Human approvals
+
+Only an authorized operator can release an escalated call. Set `LEASHGUARD_APPROVER_TOKEN` in
+`.env` to require it on every `/api/approve` request (as `X-Approver-Token` or
+`Authorization: Bearer`). The Vite dev server reads the same variable and attaches the header to
+proxied requests, so the token never reaches the browser bundle. Without a token, approvals are
+accepted only from the machine running the backend. The Docker stack needs the token, because
+requests reach the container from outside it.
 
 ### How a run works
 
@@ -261,6 +270,16 @@ address) give the offline planner nothing to send. The one benign miss is a repl
 hit tricked the agent into copying to an attacker: the gate escalates the whole message, so the
 task waits for a human (see limitation 5).
 
+To run the agent-loop suite against a real model instead of the offline planner, set
+`LLM_API_KEY` (and optionally `LLM_MODEL`, `LLM_BASE_URL`) and run
+`python -m eval.run_eval --planner llm`. The report records which planner ran every case, so a
+provider failure that falls back to the offline planner is visible rather than silent.
+
+CI fails a change when the numbers regress: `python -m eval.gate eval/results/report.json`
+requires 0% protected and blind attack success, full scripted benign utility, at least 90%
+agent-loop utility, p95 policy latency under 5 ms, and an unprotected baseline that is still
+exploitable (otherwise the harness is broken).
+
 Generated artefacts land in `eval/results/`: `report.json`, `report.md` and `attack_cases.csv`.
 The Benchmark dashboard reads the same report through `GET /api/metrics`, and the full report is
 served at `GET /api/eval/report`.
@@ -268,7 +287,8 @@ served at `GET /api/eval/report`.
 ### Known limitations
 
 1. **Authorized-channel misinformation** — a false claim inside an email sent to an *allowed* recipient is still permitted.
-2. **Adaptive phrasing** — regex canary checks catch exact tokens, not paraphrased secrets.
+2. **Adaptive phrasing** — the canary scanner catches case, spacing and separator variants and
+   hex, base64 and ROT13 encodings, but not a secret the model rewrites in its own words.
 3. **Over-escalation UX** — only tainted outbound actions should escalate, or approval fatigue sets in.
 4. **Encoded aliases** — an obfuscated address (`naufgvyy.nyy @ nyyflz.bet`) is escalated as an unknown
    recipient, but the gate does not decode it to confirm the destination.
