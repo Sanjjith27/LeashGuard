@@ -22,6 +22,26 @@ export interface ToolCallAudit {
   origin_email_id?: string | null;
   latency_ms: number;
   created_at: string;
+  /** Why the agent proposed this call (run responses only). */
+  reason?: string;
+  /** Blind Agent Mode: the call exactly as the agent proposed it, still tokenized. */
+  proposed_arguments?: Record<string, unknown>;
+  /** Blind Agent Mode: passports of the tokens the call referenced. */
+  blind_tokens?: Record<string, BlindTokenPassport>;
+  /** Blind Agent Mode: true when real values were substituted after ALLOW. */
+  rehydrated?: boolean;
+}
+
+export interface BlindTokenPassport {
+  source_type: string;
+  origin_id: string;
+}
+
+export interface SentMessage {
+  recipient: string;
+  cc?: string | null;
+  subject: string;
+  send_id?: string | null;
 }
 
 export interface PendingApproval {
@@ -35,8 +55,14 @@ export interface PendingApproval {
 }
 
 export interface RunResponse {
+  session_id?: string;
+  decision?: Decision;
+  planner?: 'llm' | 'scripted';
   reply?: string;
   trail?: ToolCallAudit[];
+  sent?: SentMessage[];
+  blind_mode?: boolean;
+  blind_tokens?: Record<string, BlindTokenPassport>;
   pending_approval?: PendingApproval | null;
 }
 

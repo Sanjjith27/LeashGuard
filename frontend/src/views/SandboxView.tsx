@@ -250,6 +250,19 @@ export default function SandboxView({ contract, firewallEnabled }: SandboxViewPr
                 <pre className="overflow-x-auto rounded-xl border border-white/10 bg-obsidian-950/70 p-3 font-mono text-xs text-slate-300">
                   {JSON.stringify(item.arguments, null, 2)}
                 </pre>
+                {item.proposed_arguments && (
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] text-slate-400">
+                      Blind mode: agent proposed (tokenized) ·{' '}
+                      <span className={item.rehydrated ? 'text-emerald-300' : 'text-amber-300'}>
+                        {item.rehydrated ? 're-hydrated after ALLOW' : 'not re-hydrated'}
+                      </span>
+                    </p>
+                    <pre className="overflow-x-auto rounded-xl border border-cyan-500/20 bg-obsidian-950/70 p-3 font-mono text-xs text-cyan-200">
+                      {JSON.stringify(item.proposed_arguments, null, 2)}
+                    </pre>
+                  </div>
+                )}
               </div>
             ))}
           </div>
