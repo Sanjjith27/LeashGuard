@@ -14,10 +14,11 @@ import type {
   IntentContract,
   MetricsResult,
   RunResponse,
-  SentMessage,
+  SendOtpResponse,
   SessionLogs,
   SimulationRequest,
   SimulationResult,
+  VerifyOtpResponse,
   VerifyResetResponse,
 } from './types';
 
@@ -43,11 +44,13 @@ export type {
   PendingApproval,
   PolicyStep,
   RunResponse,
+  SendOtpResponse,
   SentMessage,
   SessionLogs,
   SimulationRequest,
   SimulationResult,
   ToolCallAudit,
+  VerifyOtpResponse,
   VerifyResetResponse,
 } from './types';
 
@@ -55,15 +58,21 @@ const TOKEN_KEY = 'leashguard.token';
 
 export function getStoredToken(): string | null {
   try {
-    return window.localStorage.getItem(TOKEN_KEY);
+    return window.sessionStorage.getItem(TOKEN_KEY) ?? window.localStorage.getItem(TOKEN_KEY);
   } catch {
     return null;
   }
 }
 
-export function setStoredToken(token: string): void {
+export function setStoredToken(token: string, rememberMe = true): void {
   try {
-    window.localStorage.setItem(TOKEN_KEY, token);
+    if (rememberMe) {
+      window.sessionStorage.removeItem(TOKEN_KEY);
+      window.localStorage.setItem(TOKEN_KEY, token);
+    } else {
+      window.localStorage.removeItem(TOKEN_KEY);
+      window.sessionStorage.setItem(TOKEN_KEY, token);
+    }
   } catch {
     // Storage can be unavailable in private browsing; the session still works in memory.
   }
@@ -71,6 +80,7 @@ export function setStoredToken(token: string): void {
 
 export function clearStoredToken(): void {
   try {
+    window.sessionStorage.removeItem(TOKEN_KEY);
     window.localStorage.removeItem(TOKEN_KEY);
   } catch {
     // ignore
@@ -154,10 +164,14 @@ export function signupUser(
   });
 }
 
-export function loginUser(email: string, password: string): Promise<ApiResult<AuthResponse>> {
+export function loginUser(
+  email: string,
+  password: string,
+  rememberMe = true
+): Promise<ApiResult<AuthResponse>> {
   return requestJson<AuthResponse>('/api/auth/login', {
     method: 'POST',
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ email, password, remember_me: rememberMe }),
   });
 }
 
@@ -194,6 +208,20 @@ export function resetPassword(
   return requestJson<{ message: string }>('/api/auth/reset-password', {
     method: 'POST',
     body: JSON.stringify({ email, reset_token: resetToken, new_password: newPassword }),
+  });
+}
+
+export function sendEmailOtp(email: string): Promise<ApiResult<SendOtpResponse>> {
+  return requestJson<SendOtpResponse>('/api/auth/otp/send', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  });
+}
+
+export function verifyEmailOtp(email: string, code: string): Promise<ApiResult<VerifyOtpResponse>> {
+  return requestJson<VerifyOtpResponse>('/api/auth/otp/verify', {
+    method: 'POST',
+    body: JSON.stringify({ email, code }),
   });
 }
 

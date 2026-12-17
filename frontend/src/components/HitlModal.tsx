@@ -130,21 +130,14 @@ export default function HitlModal({
               type="button"
               onClick={() => onDecision(true)}
               disabled={submitting}
-<<<<<<< HEAD
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-allow/25 bg-allow-soft px-4 py-2 text-sm font-medium text-allow transition-colors hover:bg-allow/10 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <Check className="h-4 w-4" aria-hidden="true" />
-              {submitting ? 'Submitting…' : 'Approve and run once'}
-=======
-              className={`inline-flex min-h-[44px] items-center gap-2 rounded-xl px-4 text-sm font-semibold transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60 ${
+              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-4 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                 outside.length > 0
-                  ? 'border border-red-400/40 bg-transparent text-red-200 hover:bg-red-500/10'
-                  : 'bg-amber-600 text-white hover:bg-amber-500'
+                  ? 'border-deny/30 bg-deny-soft text-deny hover:bg-deny/10'
+                  : 'border-allow/25 bg-allow-soft text-allow hover:bg-allow/10'
               }`}
             >
               <Check className="h-4 w-4" aria-hidden="true" />
-              {submitting ? 'Saving decision…' : outside.length > 0 ? 'Send anyway' : 'Approve and run once'}
->>>>>>> origin/main
+              {submitting ? 'Submitting…' : outside.length > 0 ? 'Send anyway' : 'Approve and run once'}
             </button>
           </div>
         </div>

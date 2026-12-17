@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -10,9 +10,11 @@ import {
   Loader2,
   Lock,
   Mail,
+  RefreshCw,
   ShieldCheck,
 } from 'lucide-react';
 import AuthShell from '../components/AuthShell';
+import OtpInput from '../components/OtpInput';
 import {
   requestPasswordReset,
   resetPassword,
@@ -42,9 +44,19 @@ export default function ForgotPasswordView({ onNavigate }: ForgotPasswordViewPro
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [showPass, setShowPass] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (cooldown <= 0) return undefined;
+    const timer = window.setInterval(() => {
+      setCooldown((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [cooldown]);
 
   const metCount = PASSWORD_RULES.filter((rule) => rule.test(password)).length;
   const allMet = passwordMeetsAll(password);
@@ -66,6 +78,7 @@ export default function ForgotPasswordView({ onNavigate }: ForgotPasswordViewPro
       setNotice(res.data.message);
       setDevCode(res.data.dev_code ?? null);
       setExpiresIn(res.data.expires_in_minutes ?? null);
+      setCooldown(res.data.cooldown_seconds ?? 60);
       setCode('');
       setStep('verify');
       return;
@@ -124,6 +137,7 @@ export default function ForgotPasswordView({ onNavigate }: ForgotPasswordViewPro
       setNotice(res.data.message);
       setDevCode(res.data.dev_code ?? null);
       setExpiresIn(res.data.expires_in_minutes ?? null);
+      setCooldown(res.data.cooldown_seconds ?? 60);
       setCode('');
       return;
     }
@@ -243,19 +257,15 @@ export default function ForgotPasswordView({ onNavigate }: ForgotPasswordViewPro
               </p>
             )}
 
-            <label className="block space-y-1.5" htmlFor="forgot-code">
-              <span className="field-label">6-digit reset code</span>
-              <input
-                id="forgot-code"
-                inputMode="numeric"
-                maxLength={6}
-                autoComplete="one-time-code"
+            <div className="space-y-1.5">
+              <span className="field-label block">6-digit reset code</span>
+              <OtpInput
                 value={code}
-                onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
-                placeholder="123456"
-                className="field-input text-center font-mono text-lg tracking-[0.45em]"
+                onChange={setCode}
+                disabled={submitting}
+                label="6-digit reset code"
               />
-            </label>
+            </div>
 
             {error && (
               <p role="alert" className="rounded-xl border border-deny/20 bg-deny-soft px-3.5 py-2.5 text-xs text-deny">
@@ -286,10 +296,11 @@ export default function ForgotPasswordView({ onNavigate }: ForgotPasswordViewPro
               <button
                 type="button"
                 onClick={() => void handleResend()}
-                disabled={submitting}
-                className="font-medium text-pine-700 hover:underline disabled:opacity-50"
+                disabled={submitting || cooldown > 0}
+                className="inline-flex items-center gap-1.5 font-medium text-pine-700 hover:underline disabled:cursor-not-allowed disabled:text-ink-faint disabled:no-underline"
               >
-                Send a new code
+                <RefreshCw className="h-3.5 w-3.5" />
+                {cooldown > 0 ? `Resend OTP (${cooldown}s)` : 'Resend OTP'}
               </button>
             </div>
           </form>
@@ -357,15 +368,26 @@ export default function ForgotPasswordView({ onNavigate }: ForgotPasswordViewPro
 
             <label className="block space-y-1.5" htmlFor="forgot-confirm">
               <span className="field-label">Confirm new password</span>
-              <input
-                id="forgot-confirm"
-                type={showPass ? 'text' : 'password'}
-                autoComplete="new-password"
-                value={confirm}
-                onChange={(e) => setConfirm(e.target.value)}
-                placeholder="Repeat your new password"
-                className="field-input"
-              />
+              <div className="relative">
+                <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-faint" />
+                <input
+                  id="forgot-confirm"
+                  type={showConfirm ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  value={confirm}
+                  onChange={(e) => setConfirm(e.target.value)}
+                  placeholder="Repeat your new password"
+                  className="field-input pl-9 pr-10"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirm((prev) => !prev)}
+                  aria-label={showConfirm ? 'Hide confirm password' : 'Show confirm password'}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-faint transition-colors hover:text-pine-700"
+                >
+                  {showConfirm ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
             </label>
 
             {error && (
