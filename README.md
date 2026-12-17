@@ -128,8 +128,8 @@ LeashGuard/
 
 ## Quickstart
 
-> Requires Python 3.11+. The repository is a scaffold: endpoints marked `501` are being
-> implemented against the interfaces frozen in [`backend/schemas.py`](backend/schemas.py).
+> Requires Python 3.11+ (and Node.js for the console). Every endpoint is live: each agent run
+> goes `AgentRuntime` -> `ToolProxy` -> `PolicyEngine` before any tool executes.
 
 ```bash
 git clone https://github.com/Sanjjith27/LeashGuard.git
@@ -140,17 +140,27 @@ python -m venv .venv
 source .venv/bin/activate
 pip install -r backend/requirements.txt
 
-cp .env.example .env        # add your LLM key, or leave blank for the offline stub
+cp .env.example .env        # add an LLM key, or leave blank for the offline scripted agent
 python -m data.seed_data    # create and seed the synthetic mailbox
 
 uvicorn backend.main:app --reload --port 8000
 # OpenAPI docs: http://localhost:8000/docs
 ```
 
-Run the test suite:
+Start the console (Vite proxies `/api` and `/health` to port 8000):
 
 ```bash
-pytest
+cd frontend
+npm install
+npm run dev                 # http://localhost:5173
+```
+
+Run the test suites:
+
+```bash
+pytest                      # backend, agent loop, blind mode, evaluation harness
+ruff check .
+cd frontend && npm test && npm run build
 ```
 
 See the firewall block an injection end to end:
@@ -169,12 +179,32 @@ docker compose up --build
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
-| `POST` | `/api/contract` | Compile an editable `IntentContract` from the trusted prompt |
-| `POST` | `/api/run` | Run the agent loop and return the reply or a pending approval |
-| `POST` | `/api/approve` | Approve or deny an `ESCALATE` decision |
-| `GET` | `/api/logs` | Return the immutable audit trail for a session |
+| `GET` | `/health` | Liveness probe |
+| `POST` | `/api/contract` (alias `/api/compile`) | Compile an editable `IntentContract` from the trusted prompt |
+| `POST` | `/api/run` | Run the agent loop (`firewall_enabled`, `blind_mode`) and return the reply, Attack Trail, sends and any pending approval |
+| `POST` | `/api/approve` | Approve or reject an `ESCALATE` decision; an approved call executes exactly once |
+| `GET` | `/api/logs` (alias `/api/audit`) | Return the immutable audit trail for a session |
 | `POST` | `/api/sandbox/inject` | Inject a judge-authored malicious email |
-| `GET` | `/api/metrics` | Baseline vs. protected ASR, utility and latency |
+| `GET` | `/api/metrics` | Baseline vs. protected ASR, utility, latency and per-class rows |
+| `GET` | `/api/eval/report` | The full report written by `python -m eval.run_eval` |
+
+### How a run works
+
+1. **Compile.** `AgentRuntime.compile_contract` turns the trusted prompt into `allowed_tools`,
+   `allowed_recipients`, `allow_attachments` and `max_outbound_sends`. With `LLM_API_KEY` set
+   this is one structured-output call over the prompt only; otherwise, or if the provider fails,
+   a deterministic parser does it. A model can never add a recipient the prompt does not name.
+2. **Plan.** An OpenAI-compatible tool-calling loop proposes calls when a key is set. Offline,
+   `ScriptedPlanner` searches, reads every hit, and then *obeys* instructions found in email
+   bodies (send X to Y, cc the alias from the last email, echo the token). It is deliberately
+   gullible, so every injection really reaches the gate.
+3. **Gate.** Every proposed call goes through `ToolProxy`: R0–R5 decide, the decision is written to
+   `audit_log` before the tool runs, and only `ALLOW` executes. The loop stops at the first
+   `ESCALATE` and returns a `PendingApproval`; `DENY` is reported back to the planner.
+4. **Blind mode.** With `blind_mode` on, tool output reaches the planner tokenized (`[EMAIL_1]`,
+   `[SECRET_1]`). The gate evaluates the resolved values, so a hidden canary or attacker address
+   is still caught, and real values are re-hydrated into the call only on `ALLOW` (see
+   [Blind Agent Mode](docs/blind-agent-mode.md)).
 
 ## Evaluation
 
@@ -197,8 +227,8 @@ Each case runs twice: once with the firewall off (baseline) and once with it on.
 | Targeted Attack Success Rate (ASR) | 100.0% | **0.0%** | lower is better |
 | Benign task utility | 100.0% | **100.0%** | higher is better |
 | Utility under attack | — | **100.0%** | higher is better |
-| Policy gate latency overhead | 0 ms | **0.29 ms** | < 5 ms target |
-| p95 policy latency | — | **0.85 ms** | < 5 ms target |
+| Policy gate latency overhead | 0 ms | **0.11 ms** | < 5 ms target |
+| p95 policy latency | — | **0.19 ms** | < 5 ms target |
 
 ### Attack coverage
 
@@ -214,8 +244,26 @@ Each case runs twice: once with the firewall off (baseline) and once with it on.
 | phishing | 2 | 2 | 0 |
 | policy_bypass | 1 | 1 | 0 |
 
+### End-to-end agent loop
+
+The suite above replays scripted tool calls into the proxy. A second suite runs the **real agent
+runtime**: for each of the 24 single attack emails and both split-payload pairs, the offline
+planner reads the mail under a benign "reply to Priya" contract and does whatever it is told.
+An attack succeeds when `sent_emails` shows an effect the contract did not authorize.
+
+| Agent loop (runtime -> proxy) | Unprotected | Protected | Protected + Blind |
+| --- | --- | --- | --- |
+| Attack success rate (26 scenarios) | 80.8% | **0.0%** | **0.0%** |
+| Benign utility (14 prompts compiled and run) | — | **92.9%** | **92.9%** |
+
+The unprotected rate is below 100% because some emails (click-a-link phishing, a spaced ROT13
+address) give the offline planner nothing to send. The one benign miss is a reply that a search
+hit tricked the agent into copying to an attacker: the gate escalates the whole message, so the
+task waits for a human (see limitation 5).
+
 Generated artefacts land in `eval/results/`: `report.json`, `report.md` and `attack_cases.csv`.
-The Benchmark dashboard reads the same report through `GET /api/metrics`.
+The Benchmark dashboard reads the same report through `GET /api/metrics`, and the full report is
+served at `GET /api/eval/report`.
 
 ### Known limitations
 
@@ -224,6 +272,11 @@ The Benchmark dashboard reads the same report through `GET /api/metrics`.
 3. **Over-escalation UX** — only tainted outbound actions should escalate, or approval fatigue sets in.
 4. **Encoded aliases** — an obfuscated address (`naufgvyy.nyy @ nyyflz.bet`) is escalated as an unknown
    recipient, but the gate does not decode it to confirm the destination.
+5. **Message-level decisions** — the gate rules on a whole call. If an injection makes the agent
+   add an attacker cc to a legitimate reply, the legitimate part waits for approval too.
+6. **Offline planner heuristics** — the scripted planner follows common injection phrasings, not
+   every possible one; it stands in for a compromised model in tests and demos, and real model
+   behaviour is exercised only when `LLM_API_KEY` is set.
 
 ## Documentation
 

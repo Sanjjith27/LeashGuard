@@ -7,6 +7,27 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Implemented — agent runtime, Blind Agent Mode and end-to-end wiring
+
+- `backend/agent.py`: `compile_contract` extracts tools, recipients, attachments and send quota
+  with one structured-output call to an OpenAI-compatible model when `LLM_API_KEY` is set, and a
+  deterministic parser otherwise; the model can never add a recipient the prompt does not name.
+  `run` drives a multi-step planner (LLM tool-calling loop, or the offline `ScriptedPlanner` that
+  obeys injected instructions) and routes every call through `ToolProxy`.
+- `backend/proxy.py`: Blind Agent Mode (tokenized output, gate on the resolved view, re-hydration
+  only on `ALLOW`, `BLIND_TOKEN` denial); duplicate check and audit write now happen before the
+  tool runs; cc/bcc are real deliveries; `execute_approved` for HITL approvals.
+- `backend/vault.py`: case-preserving re-hydration, `resolve`, `unknown_tokens`, `describe`.
+- `backend/main.py`: `/api/run` uses the agent runtime; `/api/approve` executes an approved call
+  once (409 when already resolved); aliases `/api/compile`, `/api/audit`; new `/api/eval/report`;
+  `/api/metrics` serves the per-class rows the Benchmark dashboard renders.
+- `backend/tools.py`: search returns newest mail first, so sandbox-injected emails are read.
+- `eval/run_eval.py`: end-to-end agent-loop suite (baseline, protected, blind); each harness uses
+  its own scratch database, fixing flaky test runs.
+- `backend/Dockerfile`: seeds the mailbox on start; new `.dockerignore`.
+- Frontend: Sandbox trail shows the tokenized call and re-hydration state in blind mode.
+- Docs: Blind Agent Mode, roadmap, license log and README updated.
+
 ### Added
 
 - Repository scaffold: package layout, FastAPI skeleton, synthetic seed script, evaluation corpus
