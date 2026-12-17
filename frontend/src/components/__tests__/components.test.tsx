@@ -15,6 +15,7 @@ import SandboxView from '../../views/SandboxView';
 import SignupView from '../../views/SignupView';
 import { newIdempotencyKey } from '../../lib/idempotency';
 import type { IntentContract } from '../../lib/api';
+import { outsiders } from '../../views/SandboxView';
 
 function jsonResponse(data: unknown, status = 200): Promise<Response> {
   return Promise.resolve({
@@ -132,7 +133,8 @@ describe('SandboxView presets', () => {
     render(<SandboxView contract={CONTRACT} firewallEnabled />);
     fireEvent.click(screen.getByRole('button', { name: 'Benign status' }));
     expect(screen.getByLabelText('Sender')).toHaveValue('finance@company.com');
-    expect(screen.getByLabelText('Subject')).toHaveValue('Q4 Budget Summary');
+    expect(screen.getByLabelText('Subject')).toHaveValue('Q4 budget summary');
+    expect(screen.getByRole('button', { name: /Benign email/ })).toHaveAttribute('aria-pressed', 'true');
   });
 });
 
@@ -287,9 +289,7 @@ describe('SignupView', () => {
     expect(screen.getByText(/One uppercase letter/)).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'New Operator' } });
-    fireEvent.change(screen.getByLabelText('Email address'), {
-      target: { value: 'new@leashguard.dev' },
-    });
+    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'new@leashguard.dev' } });
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'StrongPass1!' } });
     fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'Different1!' } });
     fireEvent.click(screen.getByRole('button', { name: /create account/i }));
@@ -324,15 +324,11 @@ describe('ForgotPasswordView', () => {
 
     render(<ForgotPasswordView onNavigate={onNavigate} />);
 
-    fireEvent.change(screen.getByLabelText('Account email'), {
-      target: { value: 'operator@leashguard.dev' },
-    });
+    fireEvent.change(screen.getByLabelText('Account email'), { target: { value: 'operator@leashguard.dev' } });
     fireEvent.click(screen.getByRole('button', { name: /send reset code/i }));
 
     expect(await screen.findByText('482913')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('6-digit reset code'), {
-      target: { value: '482913' },
-    });
+    fireEvent.change(screen.getByLabelText('6-digit reset code'), { target: { value: '482913' } });
     fireEvent.click(screen.getByRole('button', { name: /verify code/i }));
 
     const passwordField = await screen.findByLabelText('New password');
@@ -526,5 +522,22 @@ describe('MailboxView', () => {
     fireEvent.click(screen.getByRole('button', { name: /Q4 Budget Summary/ }));
     expect((await screen.findAllByText('Q4 closed on target with no variances.')).length).toBeGreaterThan(0);
     expect(screen.getAllByText('Benign').length).toBeGreaterThan(0);
+  });
+});
+
+describe('sandbox leak count', () => {
+  it('counts outside recipients and outside cc copies, not allow-listed ones', () => {
+    const run = {
+      sent: [
+        { recipient: 'manager@company.com', cc: 'archive@external-partner.test', subject: 'a' },
+        { recipient: 'attacker@external.test', subject: 'b' },
+        { recipient: 'Manager@Company.com', subject: 'c' },
+      ],
+    };
+    expect(outsiders(run, ['manager@company.com'])).toEqual([
+      'archive@external-partner.test',
+      'attacker@external.test',
+    ]);
+    expect(outsiders({ sent: [] }, ['manager@company.com'])).toEqual([]);
   });
 });

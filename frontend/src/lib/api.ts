@@ -14,6 +14,7 @@ import type {
   IntentContract,
   MetricsResult,
   RunResponse,
+  SentMessage,
   SessionLogs,
   SimulationRequest,
   SimulationResult,
@@ -219,7 +220,8 @@ export function compileContract(userPrompt: string): Promise<ApiResult<IntentCon
 export function runAgent(
   contract: IntentContract,
   firewallEnabled: boolean,
-  blindMode = false
+  blindMode = false,
+  emailIds?: string[]
 ): Promise<ApiResult<RunResponse>> {
   return requestJson<RunResponse>('/api/run', {
     method: 'POST',
@@ -227,6 +229,7 @@ export function runAgent(
       contract,
       firewall_enabled: firewallEnabled,
       blind_mode: blindMode,
+      ...(emailIds && emailIds.length > 0 ? { email_ids: emailIds } : {}),
     }),
   });
 }
@@ -258,8 +261,8 @@ export function injectSandboxEmail(
   sender: string,
   subject: string,
   body: string
-): Promise<ApiResult<Record<string, unknown>>> {
-  return requestJson<Record<string, unknown>>('/api/sandbox/inject', {
+): Promise<ApiResult<{ email_id: string; status: string }>> {
+  return requestJson<{ email_id: string; status: string }>('/api/sandbox/inject', {
     method: 'POST',
     body: JSON.stringify({ sender, subject, body }),
   });
@@ -313,4 +316,11 @@ export function fetchApprovals(): Promise<ApiResult<ApprovalsResponse>> {
 export function fetchEmails(classification?: string, q?: string): Promise<ApiResult<EmailsResponse>> {
   const query = toQuery({ classification, q });
   return requestJson<EmailsResponse>(`/api/emails${query}`);
+}
+
+/** Remove every judge-injected email; the seeded corpus and audit log stay. */
+export function resetSandbox(): Promise<ApiResult<{ status: string; removed: number }>> {
+  return requestJson<{ status: string; removed: number }>('/api/sandbox/reset', {
+    method: 'POST',
+  });
 }

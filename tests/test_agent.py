@@ -379,6 +379,37 @@ def test_llm_planner_falls_back_when_provider_is_down(db_path: str) -> None:
     result = runtime.run(contract, db_path=db_path)
     assert result["planner"] == "scripted"
     assert result["decision"] == "ALLOW"
+    # The switch to the stand-in is reported, not hidden.
+    assert result["model"] is None
+    assert "down" in result["agent_fallback"]
+
+
+def test_llm_run_reports_its_model_and_is_told_the_inbox(db_path: str) -> None:
+    seen: list[dict] = []
+    client = LLMClient(
+        "test-key", model="test-model", transport=_fake_transport([_message("done")], seen)
+    )
+    runtime = AgentRuntime(llm=client, canary_tokens={CANARY})
+    contract = IntentContract(
+        user_prompt="Summarize my email.",
+        allowed_tools=["read_email", "search_emails"],
+        allowed_recipients=[],
+    )
+
+    result = runtime.run(contract, db_path=db_path, email_ids=["email_101"])
+
+    assert result["planner"] == "llm"
+    assert result["model"] == "test-model"
+    assert result["agent_fallback"] is None
+    assert runtime.describe_agent() == {"agent": "llm", "model": "test-model"}
+    user_message = seen[0]["messages"][1]["content"]
+    assert user_message.startswith("Summarize my email.")
+    assert "email_101" in user_message
+
+
+def test_offline_runtime_describes_the_scripted_agent() -> None:
+    runtime = AgentRuntime(use_env_llm=False)
+    assert runtime.describe_agent() == {"agent": "scripted", "model": None}
 
 
 def test_llm_planner_reports_denials_back_to_the_model() -> None:

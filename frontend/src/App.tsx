@@ -131,6 +131,7 @@ export default function App() {
   const [firewallEnabled, setFirewallEnabled] = useState(true);
   const [contract, setContract] = useState<IntentContract>(INITIAL_CONTRACT);
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
+  const [agentLabel, setAgentLabel] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pendingApprovals, setPendingApprovals] = useState(0);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -139,7 +140,12 @@ export default function App() {
 
   // Restore session and probe the gateway once on load.
   useEffect(() => {
-    void checkHealth().then((res) => setApiOnline(res.status === 'ok'));
+    void checkHealth().then((res) => {
+      setApiOnline(res.status === 'ok');
+      if (res.data?.agent) {
+        setAgentLabel(res.data.agent === 'llm' ? (res.data.model ?? 'model') : 'scripted stand-in');
+      }
+    });
     const token = getStoredToken();
     if (!token) {
       setAuthChecked(true);
@@ -515,6 +521,11 @@ export default function App() {
                   />
                   {apiOnline === null ? 'Checking API' : apiOnline ? 'API online' : 'API offline'}
                 </span>
+                {apiOnline && agentLabel && (
+                  <span className="hidden text-sm text-slate-400 md:inline">
+                    Agent: <span className="text-slate-200">{agentLabel}</span>
+                  </span>
+                )}
 
                 <button
                   type="button"

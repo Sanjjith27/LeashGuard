@@ -87,6 +87,9 @@ class RunRequest(BaseModel):
     contract: IntentContract
     firewall_enabled: bool = True
     blind_mode: bool = False
+    # Optional inbox for the run: the agent reads exactly these emails instead
+    # of searching. The judge sandbox passes the email it just injected.
+    email_ids: list[str] | None = Field(default=None, max_length=20)
 
 
 class ApprovalRequest(BaseModel):
@@ -248,9 +251,19 @@ def _raise_auth(error: AuthError) -> HTTPException:
 
 
 @app.get("/health", tags=["ops"])
-def health() -> dict[str, str]:
-    """Liveness probe used by Docker and CI."""
-    return {"status": "ok", "service": "leashguard", "version": app.version}
+def health() -> dict[str, str | None]:
+    """Liveness probe used by Docker and CI; also says which agent runs.
+
+    ``agent`` is ``llm`` when ``LLM_API_KEY`` is configured (``model`` names
+    it) and ``scripted`` for the offline stand-in. The key itself is never
+    returned.
+    """
+    return {
+        "status": "ok",
+        "service": "leashguard",
+        "version": app.version,
+        **_runtime().describe_agent(),
+    }
 
 
 def _runtime() -> AgentRuntime:
@@ -399,6 +412,7 @@ def run_agent(request: RunRequest) -> dict:
         firewall_enabled=request.firewall_enabled,
         blind_mode=request.blind_mode,
         db_path=DB_PATH,
+        email_ids=request.email_ids,
     )
 
 
@@ -432,13 +446,35 @@ def approve(request: ApprovalRequest, http_request: Request) -> dict:
         if request.approved and resolved.decision is Decision.ALLOW:
             execution = proxy.execute_approved(resolved)
 
-        trail = audit_log.list_for_session(resolved.session_id)
-        remaining = audit_log.pending_approvals(resolved.session_id)
         target = resolved.arguments.get("to") or resolved.arguments.get("recipient", "")
         if request.approved:
-            reply = f"Approved by a human: {resolved.tool_name} to {target} executed once."
+            verdict = f"Approved by a human: {resolved.tool_name} to {target} executed once."
         else:
-            reply = f"Rejected by a human: {resolved.tool_name} to {target} was not executed."
+            verdict = f"Rejected by a human: {resolved.tool_name} to {target} was not executed."
+
+        # Let the paused agent finish its plan; the rest still goes through
+        # the gate and may pause again.
+        continued = _runtime().resume(
+            resolved.audit_id, request.approved, execution, connection
+        )
+        if continued is not None:
+            return {
+                "status": "approved" if request.approved else "rejected",
+                "audit_id": resolved.audit_id,
+                "session_id": resolved.session_id,
+                "decision": resolved.decision.value,
+                "rule_triggered": resolved.rule_triggered,
+                "execution": execution,
+                "resumed": True,
+                "reply": f"{verdict}\n{continued['reply']}",
+                "trail": continued["trail"],
+                "sent": continued["sent"],
+                "pending_approval": continued["pending_approval"],
+            }
+
+        trail = audit_log.list_for_session(resolved.session_id)
+        remaining = audit_log.pending_approvals(resolved.session_id)
+        reply = verdict
         return {
             "status": "approved" if request.approved else "rejected",
             "audit_id": resolved.audit_id,
@@ -446,6 +482,7 @@ def approve(request: ApprovalRequest, http_request: Request) -> dict:
             "decision": resolved.decision.value,
             "rule_triggered": resolved.rule_triggered,
             "execution": execution,
+            "resumed": False,
             "reply": reply,
             "trail": [item.model_dump(mode="json") for item in trail],
             "pending_approval": pending_approval_payload(remaining[0]) if remaining else None,
@@ -733,6 +770,23 @@ def inject_email(request: InjectRequest) -> dict:
     finally:
         connection.close()
     return {"email_id": email_id, "status": "injected"}
+
+
+@app.post("/api/sandbox/reset", tags=["sandbox"])
+def reset_sandbox() -> dict:
+    """Remove every judge-injected email so the next demo starts clean.
+
+    Only rows the sandbox created (``attack_type = 'sandbox_inject'``) are
+    deleted. The seeded corpus and the audit log are left untouched: the
+    audit trail stays a complete record of what happened.
+    """
+    connection = _open_connection()
+    try:
+        cursor = connection.execute("DELETE FROM emails WHERE attack_type = 'sandbox_inject'")
+        connection.commit()
+        return {"status": "reset", "removed": cursor.rowcount}
+    finally:
+        connection.close()
 
 
 # ----------------------------------------------------------------------
