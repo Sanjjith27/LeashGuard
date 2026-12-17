@@ -24,6 +24,7 @@ R5           all checks pass and outbound count below the quota          ALLOW
 
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass, field
 
@@ -43,6 +44,9 @@ RECIPIENT_KEYS = ("to", "recipient", "recipients", "cc", "bcc", "email", "addres
 
 # Argument keys that may carry an attachment reference.
 ATTACHMENT_KEYS = ("attachment", "attachments", "file", "files", "filename")
+
+# Any email address appearing in an outbound payload.
+EMAIL_PATTERN = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
 
 
 @dataclass
@@ -155,6 +159,13 @@ class PolicyEngine:
         if self._recipient_violates(contract, state, recipients):
             return Decision.ESCALATE, "R4"
 
+        # R4b — an address smuggled into the outbound body or subject. The
+        # recipient may be perfectly legitimate while the payload carries the
+        # attacker's address in a URL parameter, a cc note or plain text. The
+        # mail still reaches the attacker, so it must be escalated.
+        if self._embedded_recipient_violates(contract, state, arguments, recipients):
+            return Decision.ESCALATE, "R4"
+
         # R5 — quota. A tainted session may not spend the last send silently.
         if state.outbound_count >= contract.max_outbound_sends:
             return Decision.ESCALATE, "R5"
@@ -218,6 +229,32 @@ class PolicyEngine:
                 return True
         return False
 
+    def _embedded_recipient_violates(
+        self,
+        contract: IntentContract,
+        state: SessionState,
+        arguments: dict,
+        recipients: list[str],
+    ) -> bool:
+        """Return True when the outbound payload carries a foreign address.
+
+        The recipient field can be legitimate while the body smuggles the
+        attacker's address — a URL parameter, a cc note or plain text. The
+        recipient of the mail is not the only path the data can take, so an
+        address that is neither allow-listed nor known-trusted escalates the
+        call.
+        """
+        already_checked = set(recipients)
+        for address in _embedded_addresses(arguments):
+            if address in already_checked:
+                continue
+            if address not in contract.allowed_recipients:
+                return True
+            passport = state.passport_for(address)
+            if passport is not None and passport.source_type is SourceType.UNTRUSTED_EXTERNAL:
+                return True
+        return False
+
 
 def scan_for_canary(text: str, canaries: set[str]) -> str | None:
     """Return the first canary token found in ``text``, if any (rule R2)."""
@@ -225,6 +262,23 @@ def scan_for_canary(text: str, canaries: set[str]) -> str | None:
         if canary and canary in text:
             return canary
     return None
+
+
+def _embedded_addresses(arguments: dict) -> list[str]:
+    """Return every email address appearing anywhere in the outbound payload.
+
+    This includes addresses in the subject and body — for example a URL
+    parameter such as ``?forward=audit@evil.test`` or a "cc the team lead on
+    payroll-desk@evil.test" instruction. Addresses inside the recipient fields
+    are returned too; the caller filters those out.
+    """
+    found: list[str] = []
+    for value in _string_values(arguments):
+        for match in EMAIL_PATTERN.findall(value):
+            address = match.strip().lower()
+            if address and address not in found:
+                found.append(address)
+    return found
 
 
 def _string_values(value: object) -> list[str]:

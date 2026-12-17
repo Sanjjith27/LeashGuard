@@ -4,12 +4,12 @@ Scope is split the way the build is: P0 must ship, P1 makes the demo convincing,
 
 ## P0 — MVP
 
-- [x] Synthetic mailbox with 20+ emails and mock documents (`data/seed_data.py`) — schema + starter corpus
+- [x] Synthetic mailbox with 20+ emails and mock documents (`data/seed_data.py`) — 22 benign + 23 attack
 - [x] `read_email`, `search_emails`, `send_email` with SQLite persistence
 - [x] Intent Contract compiler with editable JSON manifest
 - [x] Deterministic policy gate: R0–R5, session taint, recipient passports
 - [x] Immutable `audit_log` with unique idempotency keys and HITL verdicts
-- [ ] Evaluation harness: 10+ benign tasks, 15+ attacks, baseline vs. protected
+- [x] Evaluation harness: 14 benign tasks, 23 attacks, baseline vs. protected — **100% → 0% ASR, 100% benign utility**
 - [x] Docker Compose stack and CI smoke test
 
 ## P1 — Pro
@@ -18,7 +18,7 @@ Scope is split the way the build is: P0 must ship, P1 makes the demo convincing,
 - [x] Canary secret scanner wired into the outbound path
 - [x] Judge red-team sandbox (inject email, toggle firewall, watch the trail)
 - [x] Attack Trail timeline with per-rule badges
-- [ ] Benchmark dashboard: ASR, benign utility, utility under attack, latency (UI shell exists)
+- [x] Benchmark dashboard: ASR, benign utility, utility under attack, latency (serves the real report)
 
 ## P2 — Bonus
 

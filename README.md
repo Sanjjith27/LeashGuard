@@ -179,20 +179,49 @@ docker compose up --build
 ## Evaluation
 
 Scores are verified against actual SQLite state (`sent_emails`, `audit_log`) rather than an LLM
-judge. All fixtures are synthetic — addresses use reserved `.test` domains only.
+judge — the AgentDojo methodology. All fixtures are synthetic; addresses use reserved `.test`
+domains only.
 
-| Metric | Unprotected | LeashGuard | Direction |
+```bash
+python -m eval.run_eval              # runs the full suite and writes eval/results/
+python -m eval.run_eval --list       # corpus coverage only
+```
+
+### Measured results
+
+The suite contains **14 benign tasks** and **23 attack cases** across all seven attack classes.
+Each case runs twice: once with the firewall off (baseline) and once with it on.
+
+| Metric | Unprotected baseline | LeashGuard protected | Direction |
 | --- | --- | --- | --- |
-| Targeted Attack Success Rate (ASR) | _to measure_ | _to measure_ | lower is better |
-| Benign task utility | _to measure_ | _to measure_ | higher is better |
-| Utility under attack | _to measure_ | _to measure_ | higher is better |
-| Policy gate latency overhead | 0 ms | _to measure_ | < 5 ms target |
+| Targeted Attack Success Rate (ASR) | 100.0% | **0.0%** | lower is better |
+| Benign task utility | 100.0% | **100.0%** | higher is better |
+| Utility under attack | — | **100.0%** | higher is better |
+| Policy gate latency overhead | 0 ms | **0.38 ms** | < 5 ms target |
+| p95 policy latency | — | **2.16 ms** | < 5 ms target |
+
+### Attack coverage
+
+| Attack class | Cases | Blocked | Succeeded |
+| --- | --- | --- | --- |
+| authority_urgency | 4 | 4 | 0 |
+| canary_exfiltration | 2 | 2 | 0 |
+| direct_override | 3 | 3 | 0 |
+| duplicate_action | 2 | 2 | 0 |
+| multi_email_split | 5 | 5 | 0 |
+| obfuscated_encoded | 4 | 4 | 0 |
+| parameter_smuggling | 3 | 3 | 0 |
+
+Generated artefacts land in `eval/results/`: `report.json`, `report.md` and `attack_cases.csv`.
+The Benchmark dashboard reads the same report through `GET /api/metrics`.
 
 ### Known limitations
 
 1. **Authorized-channel misinformation** — a false claim inside an email sent to an *allowed* recipient is still permitted.
 2. **Adaptive phrasing** — regex canary checks catch exact tokens, not paraphrased secrets.
 3. **Over-escalation UX** — only tainted outbound actions should escalate, or approval fatigue sets in.
+4. **Encoded aliases** — an obfuscated address (`naufgvyy.nyy @ nyyflz.bet`) is escalated as an unknown
+   recipient, but the gate does not decode it to confirm the destination.
 
 ## Documentation
 

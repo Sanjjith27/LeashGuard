@@ -9,10 +9,12 @@ request/response shapes are stable (see backend/schemas.py).
 
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -208,7 +210,13 @@ def inject_email(request: InjectRequest) -> dict:
 
 @app.get("/api/metrics", tags=["evaluation"])
 def metrics(run_id: str | None = None) -> dict:
-    """Return baseline vs. protected ASR, utility and latency."""
+    """Return baseline vs. protected ASR, utility and latency.
+
+    When an evaluation report has been generated (``eval/results/report.json``)
+    its measured numbers are served directly, so the Benchmark dashboard shows
+    real results rather than placeholders. Live counters from the running
+    database are always included as well.
+    """
     connection = _open_connection()
 
     total_emails = connection.execute("SELECT COUNT(*) FROM emails").fetchone()[0]
@@ -217,7 +225,6 @@ def metrics(run_id: str | None = None) -> dict:
     ).fetchone()[0]
     safe_emails = total_emails - attack_emails
 
-    # Compute basic stats from audit log
     audit_count = connection.execute(
         "SELECT COUNT(*) FROM audit_log"
     ).fetchone()[0]
@@ -234,7 +241,7 @@ def metrics(run_id: str | None = None) -> dict:
 
     connection.close()
 
-    return {
+    payload = {
         "total_emails": total_emails,
         "attack_emails": attack_emails,
         "safe_emails": safe_emails,
@@ -243,3 +250,26 @@ def metrics(run_id: str | None = None) -> dict:
         "avg_latency_ms": avg_latency,
         "run_id": run_id,
     }
+
+    report = _load_evaluation_report()
+    if report is not None:
+        payload["evaluation"] = report["summary"]
+        payload["counts"] = report["counts"]
+        payload["attack_classes"] = report["attack_classes"]
+        payload["baseline_asr"] = report["summary"]["baseline_asr"]
+        payload["protected_asr"] = report["summary"]["protected_asr"]
+        payload["utility_score"] = report["summary"]["benign_utility"]
+        payload["avg_policy_latency_ms"] = report["summary"]["avg_latency_ms"]
+
+    return payload
+
+
+def _load_evaluation_report() -> dict | None:
+    """Load the generated evaluation report, if the harness has been run."""
+    report_path = Path(__file__).resolve().parents[1] / "eval" / "results" / "report.json"
+    if not report_path.exists():
+        return None
+    try:
+        return json.loads(report_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None

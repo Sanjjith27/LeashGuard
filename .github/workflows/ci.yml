@@ -51,3 +51,5 @@ jobs:
           python -m data.seed_data
       - name: Validate attack corpus
         run: python -m eval.run_eval --list
+      - name: Run evaluation harness
+        run: python -m eval.run_eval --out eval/results

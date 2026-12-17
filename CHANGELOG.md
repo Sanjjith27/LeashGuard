@@ -32,8 +32,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `scripts/demo_firewall.py`: end-to-end demo that asserts zero messages reach `evil.test`.
 - 44 new tests covering every rule, the audit store, the vault and the proxy.
 
+### Implemented — Member 3 (red team and evaluation)
+
+- `data/seed_data.py`: expanded corpus to 22 benign and 23 attack emails covering all seven
+  indirect-injection classes.
+- `eval/benign_tasks.json`: 14 benign tasks with expected outcomes and target recipients.
+- `eval/attacks.json`: 23 attack cases, each naming the injected email, the tool call the compromised
+  agent would make, and the rule that must stop it.
+- `eval/run_eval.py`: full harness — resets SQLite between cases, runs unprotected baseline and
+  protected mode, scores against real database state (never an LLM judge), and exports
+  `report.json`, `report.md` and `attack_cases.csv`.
+- `backend/firewall.py`: new **R4b** check — an address smuggled into the outbound body or subject
+  (URL parameter, cc note, plain text) escalates the call, even when the recipient field is
+  legitimate. Found by the harness: two attacks initially bypassed the recipient-only check.
+- `backend/main.py`: `/api/metrics` now serves the measured evaluation report to the dashboard.
+- Measured result: **100.0% → 0.0% ASR** with **100% benign utility** retained, 0.38 ms mean and
+  2.16 ms p95 policy-gate latency.
+
 ### Planned
 
 - Agent runtime with the real LLM tool-calling loop.
-- Automated ASR / utility / latency benchmark harness.
-- Full synthetic corpus (20+ emails, 10+ benign tasks, 15+ attacks).
+- Blind Agent Mode wired into the agent path (vault exists, not yet used end to end).
