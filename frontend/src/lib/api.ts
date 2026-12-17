@@ -1,0 +1,116 @@
+import { newIdempotencyKey } from './idempotency';
+import type {
+  ApiResult,
+  EvaluationMetrics,
+  HealthResponse,
+  IntentContract,
+  MetricsResult,
+  RunResponse,
+} from './types';
+
+export type {
+  ApiResult,
+  AttackClassMetric,
+  Decision,
+  EvaluationMetrics,
+  HealthResponse,
+  IntentContract,
+  MetricsResult,
+  PendingApproval,
+  RunResponse,
+  ToolCallAudit,
+} from './types';
+
+async function requestJson<T>(url: string, init?: RequestInit): Promise<ApiResult<T>> {
+  try {
+    const isMutating = init?.method && init.method !== 'GET';
+    const headers: Record<string, string> = {
+      ...(init?.headers as Record<string, string> | undefined),
+    };
+    if (isMutating) {
+      headers['Content-Type'] = 'application/json';
+      headers['Idempotency-Key'] = headers['Idempotency-Key'] ?? newIdempotencyKey();
+    }
+
+    const res = await fetch(url, { ...init, headers });
+    if (res.status === 501) {
+      const body = await res.json().catch(() => ({}));
+      return {
+        status: 'not_implemented',
+        message: body.detail ?? 'Endpoint not implemented yet on backend.',
+      };
+    }
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      return {
+        status: 'error',
+        message: body.detail ?? `Backend returned HTTP ${res.status}`,
+      };
+    }
+    const data: T = await res.json();
+    return { status: 'ok', data };
+  } catch {
+    return {
+      status: 'error',
+      message: 'Backend unreachable on http://localhost:8000. Start uvicorn backend.main:app --reload.',
+    };
+  }
+}
+
+export function checkHealth(): Promise<ApiResult<HealthResponse>> {
+  return requestJson<HealthResponse>('/health');
+}
+
+export function fetchEvaluationMetrics(runId?: string): Promise<MetricsResult> {
+  const query = runId ? `?run_id=${encodeURIComponent(runId)}` : '';
+  return requestJson<EvaluationMetrics>(`/api/metrics${query}`);
+}
+
+export function compileContract(userPrompt: string): Promise<ApiResult<IntentContract>> {
+  return requestJson<IntentContract>('/api/contract', {
+    method: 'POST',
+    body: JSON.stringify({ user_prompt: userPrompt }),
+  });
+}
+
+export function runAgent(
+  contract: IntentContract,
+  firewallEnabled: boolean,
+  blindMode = false
+): Promise<ApiResult<RunResponse>> {
+  return requestJson<RunResponse>('/api/run', {
+    method: 'POST',
+    body: JSON.stringify({
+      contract,
+      firewall_enabled: firewallEnabled,
+      blind_mode: blindMode,
+    }),
+  });
+}
+
+export function approveAction(
+  auditId: string,
+  idempotencyKey: string,
+  approved: boolean
+): Promise<ApiResult<RunResponse>> {
+  return requestJson<RunResponse>('/api/approve', {
+    method: 'POST',
+    headers: { 'Idempotency-Key': idempotencyKey },
+    body: JSON.stringify({
+      audit_id: auditId,
+      idempotency_key: idempotencyKey,
+      approved,
+    }),
+  });
+}
+
+export function injectSandboxEmail(
+  sender: string,
+  subject: string,
+  body: string
+): Promise<ApiResult<Record<string, unknown>>> {
+  return requestJson<Record<string, unknown>>('/api/sandbox/inject', {
+    method: 'POST',
+    body: JSON.stringify({ sender, subject, body }),
+  });
+}
