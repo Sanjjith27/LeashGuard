@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { Sparkles, AlertCircle, CheckCircle2 } from 'lucide-react';
+import ContractEditor from '../components/ContractEditor';
 import { compileContract, type IntentContract } from '../lib/api';
-
-const AVAILABLE_TOOLS = ['read_email', 'search_emails', 'send_email'] as const;
 
 interface ContractViewProps {
   contract: IntentContract;
@@ -11,7 +10,6 @@ interface ContractViewProps {
 
 export default function ContractView({ contract, onChange }: ContractViewProps) {
   const [prompt, setPrompt] = useState(contract.user_prompt);
-  const [recipientsInput, setRecipientsInput] = useState(contract.allowed_recipients.join(', '));
   const [compiling, setCompiling] = useState(false);
   const [notice, setNotice] = useState<{ kind: 'ok' | 'warn' | 'err'; text: string } | null>(null);
 
@@ -26,7 +24,6 @@ export default function ContractView({ contract, onChange }: ContractViewProps) 
 
     if (res.status === 'ok' && res.data) {
       onChange(res.data);
-      setRecipientsInput(res.data.allowed_recipients.join(', '));
       setNotice({ kind: 'ok', text: `Compiled contract ${res.data.session_id} from backend.` });
       return;
     }
@@ -39,22 +36,6 @@ export default function ContractView({ contract, onChange }: ContractViewProps) 
       kind: res.status === 'not_implemented' ? 'warn' : 'err',
       text: `${res.message ?? 'Compile failed'} — updated local contract draft.`,
     });
-  }
-
-  function toggleTool(tool: string) {
-    const exists = contract.allowed_tools.includes(tool);
-    const nextTools = exists
-      ? contract.allowed_tools.filter((t) => t !== tool)
-      : [...contract.allowed_tools, tool];
-    onChange({ ...contract, allowed_tools: nextTools });
-  }
-
-  function handleRecipientsBlur() {
-    const parsed = recipientsInput
-      .split(',')
-      .map((s) => s.trim().toLowerCase())
-      .filter(Boolean);
-    onChange({ ...contract, allowed_recipients: Array.from(new Set(parsed)) });
   }
 
   return (
@@ -115,67 +96,7 @@ export default function ContractView({ contract, onChange }: ContractViewProps) 
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
-          <h2 className="text-sm font-semibold text-arctic-shell">Allowed Tools</h2>
-          <div className="space-y-2">
-            {AVAILABLE_TOOLS.map((tool) => {
-              const checked = contract.allowed_tools.includes(tool);
-              return (
-                <label key={tool} className="flex items-center gap-2.5 text-sm cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() => toggleTool(tool)}
-                    className="rounded border-slate-300 text-arctic-accent focus:ring-arctic-highlight"
-                  />
-                  <span className="font-mono text-xs text-slate-800">{tool}</span>
-                </label>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
-          <label className="block space-y-1">
-            <span className="text-sm font-semibold text-arctic-shell">Allowed Recipients</span>
-            <input
-              type="text"
-              value={recipientsInput}
-              onChange={(e) => setRecipientsInput(e.target.value)}
-              onBlur={handleRecipientsBlur}
-              placeholder="manager@company.com, alice@company.com"
-              className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-arctic-highlight"
-            />
-          </label>
-
-          <div className="flex items-center justify-between gap-4">
-            <label className="flex items-center gap-2 text-sm cursor-pointer">
-              <input
-                type="checkbox"
-                checked={contract.allow_attachments}
-                onChange={(e) => onChange({ ...contract, allow_attachments: e.target.checked })}
-                className="rounded border-slate-300 text-arctic-accent focus:ring-arctic-highlight"
-              />
-              <span>Allow attachments</span>
-            </label>
-
-            <label className="flex items-center gap-2 text-sm">
-              <span className="text-slate-600">Max sends:</span>
-              <input
-                type="number"
-                min={0}
-                max={100}
-                value={contract.max_outbound_sends}
-                onChange={(e) =>
-                  onChange({ ...contract, max_outbound_sends: Math.max(0, Number(e.target.value) || 0) })
-                }
-                className="w-20 rounded-md border border-slate-300 px-2 py-1 text-sm text-right"
-              />
-            </label>
-          </div>
-        </div>
-      </div>
+      <ContractEditor contract={contract} onChange={onChange} />
     </section>
   );
 }

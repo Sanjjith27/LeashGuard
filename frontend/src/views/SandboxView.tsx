@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { Play, MailPlus, AlertTriangle, Check, X, AlertCircle } from 'lucide-react';
+import { Play, MailPlus, AlertCircle } from 'lucide-react';
+import HitlModal from '../components/HitlModal';
+import PassportChip from '../components/PassportChip';
 import StatusBadge from '../components/StatusBadge';
 import {
   approveAction,
@@ -119,46 +121,11 @@ export default function SandboxView({ contract, firewallEnabled }: SandboxViewPr
       )}
 
       {pending && (
-        <div className="rounded-lg border-2 border-semantic-escalate bg-amber-50 p-5 space-y-4">
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-2 text-semantic-escalate font-semibold">
-              <AlertTriangle className="w-5 h-5" />
-              <span>Human-in-the-Loop Approval Required ({pending.rule_triggered})</span>
-            </div>
-            <span className="text-xs font-mono text-slate-600">
-              origin_email_id: {pending.origin_email_id ?? 'none'}
-            </span>
-          </div>
-
-          <div className="text-sm text-slate-800">
-            Tool: <code className="font-mono font-semibold">{pending.tool_name}</code>
-          </div>
-
-          <pre className="bg-arctic-shell text-slate-100 p-3 rounded text-xs overflow-x-auto">
-            {JSON.stringify(pending.arguments, null, 2)}
-          </pre>
-
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => void handleApproval(true)}
-              disabled={approving}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-sm font-medium text-white bg-semantic-allow hover:opacity-90 disabled:opacity-50"
-            >
-              <Check className="w-4 h-4" />
-              Approve
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleApproval(false)}
-              disabled={approving}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-sm font-medium text-white bg-semantic-deny hover:opacity-90 disabled:opacity-50"
-            >
-              <X className="w-4 h-4" />
-              Reject
-            </button>
-          </div>
-        </div>
+        <HitlModal
+          pending={pending}
+          submitting={approving}
+          onDecision={(approved) => void handleApproval(approved)}
+        />
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -216,20 +183,17 @@ export default function SandboxView({ contract, firewallEnabled }: SandboxViewPr
           </p>
         ) : (
           <div className="divide-y divide-slate-200">
-            {trail.map((item) => (
+            {trail.map((item, idx) => (
               <div key={item.audit_id} className="p-4 space-y-2 text-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span className="text-xs font-mono text-slate-400">#{idx + 1}</span>
                     <StatusBadge decision={item.decision} />
                     <span className="font-mono font-semibold text-arctic-shell">{item.tool_name}</span>
                     <span className="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-700">
                       {item.rule_triggered}
                     </span>
-                    {item.taint_active && (
-                      <span className="text-xs px-2 py-0.5 rounded bg-amber-100 text-semantic-escalate font-medium">
-                        TAINTED
-                      </span>
-                    )}
+                    <PassportChip tainted={item.taint_active} originEmailId={item.origin_email_id} />
                   </div>
                   <span className="text-xs text-slate-500 font-mono">
                     {item.latency_ms.toFixed(1)} ms

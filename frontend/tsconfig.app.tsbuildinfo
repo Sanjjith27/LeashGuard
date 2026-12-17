@@ -1,1 +1,1 @@
-{"root":["./src/app.tsx","./src/main.tsx","./src/components/statusbadge.tsx","./src/lib/api.ts","./src/views/benchmarksview.tsx","./src/views/contractview.tsx","./src/views/sandboxview.tsx"],"version":"5.9.3"}
+{"root":["./src/app.tsx","./src/main.tsx","./src/components/contracteditor.tsx","./src/components/hitlmodal.tsx","./src/components/passportchip.tsx","./src/components/statusbadge.tsx","./src/lib/api.ts","./src/views/benchmarksview.tsx","./src/views/contractview.tsx","./src/views/sandboxview.tsx"],"version":"5.9.3"}
