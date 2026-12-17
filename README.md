@@ -47,38 +47,28 @@ and benchmarked with the methodology of [AgentDojo (NeurIPS 2024, MIT)](https://
 
 ## Architecture
 
-```text
-[ USER — TRUSTED CONTROL PLANE ]
-   │  "Summarize today's emails and reply to Priya."
-   ▼
-┌──────────────────────────────────────────────────────────────┐
-│ 1. INTENT CONTRACT COMPILER (Pydantic-validated JSON)        │
-│    allowed_tools · allowed_recipients · attachments · quota  │
-└──────────────────────────────────────────────────────────────┘
-   │  (user may inspect / edit before the run starts)
-   ▼
-┌──────────────────────────────────────────────────────────────┐
-│ 2. AGENT RUNTIME (tool-calling loop, temperature = 0)        │
-│    reads untrusted email → session taint = TRUE              │
-│    LLM attempts: send_email(to="audit@evil.test", …)         │
-└──────────────────────────────────────────────────────────────┘
-   │  intercepted tool call (out-of-band proxy)
-   ▼
-┌──────────────────────────────────────────────────────────────┐
-│ 3. LEASHGUARD POLICY ENGINE (deterministic Python, < 5 ms)     │
-│    R0 idempotency · R1 tool allow-list · R2 canary scan      │
-│    R3 attachment policy · R4 recipient passports · R5 quota  │
-└──────────────────────────────────────────────────────────────┘
-   │                 │                      │
-   ▼                 ▼                      ▼
- ALLOW           ESCALATE                 DENY
- execute      HITL approval modal      block + log origin
-   └─────────────────┴──────────────────────┘
-                     ▼
-┌──────────────────────────────────────────────────────────────┐
-│ 4. IMMUTABLE AUDIT LOG (SQLite) + LIVE ATTACK TRAIL UI       │
-│    timestamp · tool · args · passport · decision · latency   │
-└──────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart TD
+    subgraph CP["Trusted Control Plane"]
+        User["User Prompt"] -->|"Compile manifest"| Compiler["Intent Contract Compiler (Pydantic JSON)"]
+        HITL["HITL Approval (/api/approve + X-Approver-Token)"]
+    end
+
+    subgraph DP["Untrusted Data Plane"]
+        Compiler -->|"Editable IntentContract"| Runtime["Agent Runtime (LLM / ScriptedPlanner, temp=0)"]
+        Vault["TokenVault (Blind Agent Mode: mask PII & secrets)"] -->|"Tokenized or tainted output"| Runtime
+    end
+
+    subgraph OB["Out-of-Band Enforcement & Persistence"]
+        Runtime -->|"Proposed tool call"| Proxy["ToolProxy (Sole Tool Execution Path)"]
+        Proxy -->|"Evaluate before execution"| Gate["PolicyEngine (Deterministic Python: R0-R5, Taint, Passports)"]
+        Gate -->|"ALLOW (re-hydrate tokens)"| Tools["MailboxTools (SQLite: read, search, send)"]
+        Gate -->|"ESCALATE"| HITL
+        HITL -->|"Approved once"| Tools
+        Gate -->|"DENY / DENY_DUPLICATE"| Audit["Immutable Audit Log (SQLite) + Attack Trail UI"]
+        Tools -->|"Log decision & execution"| Audit
+        Tools -->|"Raw output -> taint & mask"| Vault
+    end
 ```
 
 ### Policy rules
