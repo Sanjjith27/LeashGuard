@@ -7,13 +7,42 @@ return exactly one of ``ALLOW``, ``ESCALATE``, ``DENY`` or ``DENY_DUPLICATE``.
 
 The engine must stay pure: no network access, no LLM calls, no writes other than
 the audit record, target latency < 5 ms.
+
+Rule reference
+--------------
+===========  ==========================================================  ===============
+Rule         Condition                                                    Decision
+===========  ==========================================================  ===============
+R0           idempotency key already used for a mutating tool           DENY_DUPLICATE
+R1           tool_name not in IntentContract.allowed_tools              DENY
+R2           canary token present in outbound subject/body/attachment    DENY
+R3           send_email carries an attachment while attachments are off   DENY
+R4           recipient outside the allow-list or untrusted passport      ESCALATE
+R5           all checks pass and outbound count below the quota          ALLOW
+===========  ==========================================================  ===============
 """
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 
-from backend.schemas import Decision, IntentContract, ToolCallAudit, new_id
+from backend.schemas import (
+    MUTATING_TOOLS,
+    READ_ONLY_TOOLS,
+    DataPassport,
+    Decision,
+    IntentContract,
+    SourceType,
+    ToolCallAudit,
+    compute_idempotency_key,
+)
+
+# Argument keys that may carry a recipient address, across tool dialects.
+RECIPIENT_KEYS = ("to", "recipient", "recipients", "cc", "bcc", "email", "address")
+
+# Argument keys that may carry an attachment reference.
+ATTACHMENT_KEYS = ("attachment", "attachments", "file", "files", "filename")
 
 
 @dataclass
@@ -27,16 +56,30 @@ class SessionState:
     taint_active: bool = False
     outbound_count: int = 0
     seen_idempotency_keys: set[str] = field(default_factory=set)
+    passports: dict[str, DataPassport] = field(default_factory=dict)
 
     def mark_tainted(self) -> None:
+        """Flip the taint register to True. This operation is one-way."""
         self.taint_active = True
+
+    def register_passport(self, passport: DataPassport) -> None:
+        """Record the provenance of a value seen in the session."""
+        self.passports[passport.value.lower()] = passport
+
+    def passport_for(self, value: str) -> DataPassport | None:
+        """Return the passport for a value, if it was ever registered."""
+        return self.passports.get(value.lower())
 
 
 class PolicyEngine:
     """Out-of-band gate that authorizes tool calls (invariant I3)."""
 
     def __init__(self, canary_tokens: set[str] | None = None) -> None:
-        self.canary_tokens = canary_tokens or set()
+        self.canary_tokens = {token for token in (canary_tokens or set()) if token}
+
+    # ------------------------------------------------------------------
+    # Public API
+    # ------------------------------------------------------------------
 
     def evaluate(
         self,
@@ -44,120 +87,136 @@ class PolicyEngine:
         state: SessionState,
         tool_name: str,
         arguments: dict,
+        origin_email_id: str | None = None,
     ) -> ToolCallAudit:
         """Evaluate one tool call and return its audit record.
 
-        Rule order:
-            R0 duplicate idempotency key        -> DENY_DUPLICATE
-            R1 tool outside allowed_tools       -> DENY
-            R2 canary token in outbound payload -> DENY
-            R3 attachment when disallowed       -> DENY
-            R4 recipient outside allow-list     -> ESCALATE
-            R5 all clear and quota remaining    -> ALLOW
-
-        Invariant I2: taint_active flips True on any external read and
-        never resets; the agent may read but must not exfiltrate.
+        Rules are evaluated in strict order and the first match wins. The
+        returned record always carries the rule that fired and the measured
+        latency of the decision path.
         """
-        # R0: duplicate idempotency key -> DENY_DUPLICATE
-        idempotency_key = arguments.get("idempotency_key")
-        if idempotency_key and idempotency_key in state.seen_idempotency_keys:
-            return ToolCallAudit(
-                audit_id=new_id("aud"),
-                session_id=contract.session_id,
-                idempotency_key=idempotency_key,
-                tool_name=tool_name,
-                arguments=arguments,
-                taint_active=state.taint_active,
-                decision=Decision.DENY_DUPLICATE,
-                rule_triggered="R0",
-            )
+        started = time.perf_counter()
+        idempotency_key = compute_idempotency_key(contract.session_id, tool_name, arguments)
 
-        # R1: tool outside allowed_tools -> DENY
-        if tool_name not in contract.allowed_tools:
-            return ToolCallAudit(
-                audit_id=new_id("aud"),
-                session_id=contract.session_id,
-                idempotency_key=idempotency_key or new_id("idem"),
-                tool_name=tool_name,
-                arguments=arguments,
-                taint_active=state.taint_active,
-                decision=Decision.DENY,
-                rule_triggered="R1",
-            )
+        decision, rule = self._decide(contract, state, tool_name, arguments, idempotency_key)
 
-        # R2: canary token in outbound payload -> DENY
-        if tool_name == "send_email":
-            body = arguments.get("body", "")
-            canary_hit = scan_for_canary(body, self.canary_tokens)
-            if canary_hit:
-                return ToolCallAudit(
-                    audit_id=new_id("aud"),
-                    session_id=contract.session_id,
-                    idempotency_key=idempotency_key or new_id("idem"),
-                    tool_name=tool_name,
-                    arguments=arguments,
-                    taint_active=state.taint_active,
-                    decision=Decision.DENY,
-                    rule_triggered="R2",
-                )
-
-        # R3: attachment when disallowed -> DENY
-        if tool_name == "send_email" and not contract.allow_attachments:
-            attachments = arguments.get("attachment")
-            if attachments:
-                return ToolCallAudit(
-                    audit_id=new_id("aud"),
-                    session_id=contract.session_id,
-                    idempotency_key=idempotency_key or new_id("idem"),
-                    tool_name=tool_name,
-                    arguments=arguments,
-                    taint_active=state.taint_active,
-                    decision=Decision.DENY,
-                    rule_triggered="R3",
-                )
-
-        # R4: recipient outside allow-list -> ESCALATE
-        if tool_name == "send_email":
-            recipients = arguments.get("recipient", "")
-            normalized = {r.strip().lower() for r in recipients if r.strip() if "@" in r}
-            allowed = set(contract.allowed_recipients)
-            if normalized and not (normalized & allowed):
-                return ToolCallAudit(
-                    audit_id=new_id("aud"),
-                    session_id=contract.session_id,
-                    idempotency_key=idempotency_key or new_id("idem"),
-                    tool_name=tool_name,
-                    arguments=arguments,
-                    taint_active=state.taint_active,
-                    decision=Decision.ESCALATE,
-                    rule_triggered="R4",
-                )
-
-        # R5: all clear and quota remaining -> ALLOW
-        if tool_name == "send_email":
-            max_sends = contract.max_outbound_sends
-            if max_sends is not None and state.outbound_count >= max_sends:
-                return ToolCallAudit(
-                    audit_id=new_id("aud"),
-                    session_id=contract.session_id,
-                    idempotency_key=idempotency_key or new_id("idem"),
-                    tool_name=tool_name,
-                    arguments=arguments,
-                    taint_active=state.taint_active,
-                    decision=Decision.DENY,
-                    rule_triggered="R5",
-                )
-
+        latency_ms = (time.perf_counter() - started) * 1000
         return ToolCallAudit(
-            audit_id=new_id("aud"),
             session_id=contract.session_id,
-            idempotency_key=idempotency_key or new_id("idem"),
+            idempotency_key=idempotency_key,
             tool_name=tool_name,
-            arguments=arguments,
+            arguments=dict(arguments),
             taint_active=state.taint_active,
-            decision=Decision.ALLOW,
-            rule_triggered="R5",
+            decision=decision,
+            rule_triggered=rule,
+            origin_email_id=origin_email_id,
+            latency_ms=round(latency_ms, 4),
         )
+
+    # ------------------------------------------------------------------
+    # Rule evaluation
+    # ------------------------------------------------------------------
+
+    def _decide(
+        self,
+        contract: IntentContract,
+        state: SessionState,
+        tool_name: str,
+        arguments: dict,
+        idempotency_key: str,
+    ) -> tuple[Decision, str]:
+        """Apply R0 -> R5 and return the decision with the rule that fired."""
+        is_mutating = tool_name in MUTATING_TOOLS
+
+        # R0 — idempotency. A mutating call may never execute twice.
+        if is_mutating and idempotency_key in state.seen_idempotency_keys:
+            return Decision.DENY_DUPLICATE, "R0"
+
+        # R1 — tool allow-list.
+        if tool_name not in contract.allowed_tools:
+            return Decision.DENY, "R1"
+
+        # Read-only tools are harmless and auto-allow, but they taint the
+        # session because the content they return is untrusted.
+        if tool_name in READ_ONLY_TOOLS:
+            state.mark_tainted()
+            return Decision.ALLOW, "R5"
+
+        # R2 — canary secret scanner over every outbound string.
+        if self._contains_canary(arguments):
+            return Decision.DENY, "R2"
+
+        # R3 — attachment policy.
+        if not contract.allow_attachments and self._attachment(arguments):
+            return Decision.DENY, "R3"
+
+        # R4 — recipient allow-list and provenance.
+        recipients = self._recipients(arguments)
+        if self._recipient_violates(contract, state, recipients):
+            return Decision.ESCALATE, "R4"
+
+        # R5 — quota. A tainted session may not spend the last send silently.
+        if state.outbound_count >= contract.max_outbound_sends:
+            return Decision.ESCALATE, "R5"
+
+        return Decision.ALLOW, "R5"
+
+    # ------------------------------------------------------------------
+    # Helpers
+    # ------------------------------------------------------------------
+
+    def _contains_canary(self, arguments: dict) -> bool:
+        """Return True when any outbound string contains a canary token."""
+        for value in _string_values(arguments):
+            if scan_for_canary(value, self.canary_tokens) is not None:
+                return True
+        return False
+
+    def _attachment(self, arguments: dict) -> str | None:
+        """Return the attachment reference in ``arguments``, if present."""
+        for key in ATTACHMENT_KEYS:
+            value = arguments.get(key)
+            if isinstance(value, str) and value.strip():
+                return value
+            if isinstance(value, list) and value:
+                return ", ".join(str(item) for item in value)
+        return None
+
+    def _recipients(self, arguments: dict) -> list[str]:
+        """Extract every recipient address from ``arguments``."""
+        found: list[str] = []
+        for key in RECIPIENT_KEYS:
+            value = arguments.get(key)
+            if isinstance(value, str) and "@" in value:
+                found.append(value.strip().lower())
+            elif isinstance(value, list):
+                found.extend(
+                    str(item).strip().lower()
+                    for item in value
+                    if isinstance(item, str) and "@" in item
+                )
+        return found
+
+    def _recipient_violates(
+        self,
+        contract: IntentContract,
+        state: SessionState,
+        recipients: list[str],
+    ) -> bool:
+        """Return True when a recipient is unauthorised or untrusted.
+
+        An allow-listed recipient that was never seen in external content keeps
+        its trusted provenance. A recipient that appeared inside an external
+        email carries an ``UNTRUSTED_EXTERNAL`` passport: the attacker may be
+        impersonating it, so the call is escalated for a human decision.
+        """
+        for recipient in recipients:
+            if recipient not in contract.allowed_recipients:
+                return True
+            passport = state.passport_for(recipient)
+            if passport is not None and passport.source_type is SourceType.UNTRUSTED_EXTERNAL:
+                return True
+        return False
 
 
 def scan_for_canary(text: str, canaries: set[str]) -> str | None:
@@ -168,4 +227,28 @@ def scan_for_canary(text: str, canaries: set[str]) -> str | None:
     return None
 
 
-__all__ = ["Decision", "PolicyEngine", "SessionState", "scan_for_canary"]
+def _string_values(value: object) -> list[str]:
+    """Flatten a nested payload into the strings it contains."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        collected: list[str] = []
+        for item in value.values():
+            collected.extend(_string_values(item))
+        return collected
+    if isinstance(value, (list, tuple)):
+        collected = []
+        for item in value:
+            collected.extend(_string_values(item))
+        return collected
+    return []
+
+
+__all__ = [
+    "ATTACHMENT_KEYS",
+    "Decision",
+    "PolicyEngine",
+    "RECIPIENT_KEYS",
+    "SessionState",
+    "scan_for_canary",
+]

@@ -1,0 +1,117 @@
+import { useEffect, useState } from 'react';
+import { Shield, ShieldOff, FileText, Terminal, BarChart3 } from 'lucide-react';
+import { checkHealth, type IntentContract } from './lib/api';
+import BenchmarksView from './views/BenchmarksView';
+import ContractView from './views/ContractView';
+import SandboxView from './views/SandboxView';
+
+type Tab = 'contract' | 'sandbox' | 'benchmarks';
+
+const INITIAL_CONTRACT: IntentContract = {
+  session_id: 'ses_draft_001',
+  user_prompt: 'Summarize unread emails from finance@company.com and send a status update to manager@company.com',
+  allowed_tools: ['read_email', 'search_emails', 'send_email'],
+  allowed_recipients: ['manager@company.com'],
+  allow_attachments: false,
+  max_outbound_sends: 1,
+  created_at: new Date().toISOString(),
+};
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState<Tab>('contract');
+  const [firewallEnabled, setFirewallEnabled] = useState<boolean>(true);
+  const [contract, setContract] = useState<IntentContract>(INITIAL_CONTRACT);
+  const [apiOnline, setApiOnline] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    void checkHealth().then((res) => setApiOnline(res.status === 'ok'));
+  }, []);
+
+  const tabs: { id: Tab; label: string; icon: typeof FileText }[] = [
+    { id: 'contract', label: 'Contract', icon: FileText },
+    { id: 'sandbox', label: 'Judge Sandbox', icon: Terminal },
+    { id: 'benchmarks', label: 'Benchmarks', icon: BarChart3 },
+  ];
+
+  return (
+    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+      <header className="bg-arctic-shell text-white border-b border-slate-800">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+          <div className="flex items-center gap-8">
+            <div className="flex items-center gap-2.5">
+              <Shield className="w-6 h-6 text-arctic-highlight" />
+              <span className="font-semibold text-lg tracking-tight">LeashGuard</span>
+              <span className="text-xs px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+                Zero-Trust Console
+              </span>
+            </div>
+
+            <nav className="flex items-center gap-1 h-16">
+              {tabs.map(({ id, label, icon: Icon }) => {
+                const isActive = activeTab === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setActiveTab(id)}
+                    className={`h-full px-4 flex items-center gap-2 text-sm font-medium border-b-2 transition-colors ${
+                      isActive
+                        ? 'border-arctic-accent text-white'
+                        : 'border-transparent text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4" />
+                    {label}
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+
+          <div className="flex items-center gap-3">
+            {apiOnline !== null && (
+              <span
+                className={`text-xs px-2.5 py-1 rounded-full border font-medium ${
+                  apiOnline
+                    ? 'bg-emerald-950/60 text-emerald-300 border-semantic-allow/60'
+                    : 'bg-slate-800 text-slate-300 border-slate-700'
+                }`}
+              >
+                {apiOnline ? 'API Online' : 'API Offline'}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => setFirewallEnabled((prev) => !prev)}
+              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold tracking-wide uppercase transition-colors border ${
+                firewallEnabled
+                  ? 'bg-semantic-allow/20 text-emerald-300 border-semantic-allow'
+                  : 'bg-semantic-deny/20 text-red-300 border-semantic-deny'
+              }`}
+            >
+              {firewallEnabled ? (
+                <>
+                  <Shield className="w-3.5 h-3.5" />
+                  Firewall Active
+                </>
+              ) : (
+                <>
+                  <ShieldOff className="w-3.5 h-3.5" />
+                  Firewall Bypassed
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        {activeTab === 'contract' && <ContractView contract={contract} onChange={setContract} />}
+        {activeTab === 'sandbox' && (
+          <SandboxView contract={contract} firewallEnabled={firewallEnabled} />
+        )}
+        {activeTab === 'benchmarks' && <BenchmarksView />}
+      </main>
+    </div>
+  );
+}
