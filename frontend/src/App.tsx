@@ -9,14 +9,16 @@ import {
   Menu,
   X,
   Zap,
+  Sparkles,
 } from 'lucide-react';
 import { checkHealth, type IntentContract } from './lib/api';
 import BenchmarksView from './views/BenchmarksView';
 import ContractView from './views/ContractView';
+import LandingView from './views/LandingView';
 import OverviewView from './views/OverviewView';
 import SandboxView from './views/SandboxView';
 
-type Tab = 'overview' | 'contract' | 'sandbox' | 'benchmarks';
+type Tab = 'overview' | 'landing' | 'contract' | 'sandbox' | 'benchmarks';
 
 const INITIAL_CONTRACT: IntentContract = {
   session_id: 'ses_draft_001',
@@ -30,6 +32,7 @@ const INITIAL_CONTRACT: IntentContract = {
 
 const NAV: { id: Tab; label: string; icon: typeof FileText; hint: string }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard, hint: 'Command center' },
+  { id: 'landing', label: 'Briefing', icon: Sparkles, hint: 'Zero-trust simulator' },
   { id: 'contract', label: 'Intent Contract', icon: FileText, hint: 'Capabilities' },
   { id: 'sandbox', label: 'Judge Sandbox', icon: Terminal, hint: 'Attack trail' },
   { id: 'benchmarks', label: 'Evaluation', icon: BarChart3, hint: 'Benchmarks' },
@@ -231,6 +234,9 @@ export default function App() {
           <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
             {activeTab === 'overview' && (
               <OverviewView contract={contract} firewallEnabled={firewallEnabled} onNavigate={navigate} />
+            )}
+            {activeTab === 'landing' && (
+              <LandingView firewallEnabled={firewallEnabled} contract={contract} onNavigate={navigate} />
             )}
             {activeTab === 'contract' && <ContractView contract={contract} onChange={setContract} />}
             {activeTab === 'sandbox' && (

@@ -1,7 +1,10 @@
 import { useState } from 'react';
-import { Sparkles, AlertCircle, CheckCircle2, FileText } from 'lucide-react';
+import { Sparkles, AlertCircle, CheckCircle2, FileText, RotateCcw, Code2 } from 'lucide-react';
 import ContractEditor from '../components/ContractEditor';
 import { compileContract, type IntentContract } from '../lib/api';
+
+const DEFAULT_PROMPT =
+  'Summarize unread emails from finance@company.com and send a status update to manager@company.com';
 
 interface ContractViewProps {
   contract: IntentContract;
@@ -11,6 +14,7 @@ interface ContractViewProps {
 export default function ContractView({ contract, onChange }: ContractViewProps) {
   const [prompt, setPrompt] = useState(contract.user_prompt);
   const [compiling, setCompiling] = useState(false);
+  const [showJson, setShowJson] = useState(false);
   const [notice, setNotice] = useState<{ kind: 'ok' | 'warn' | 'err'; text: string } | null>(null);
 
   async function handleCompile(e: React.FormEvent) {
@@ -38,19 +42,46 @@ export default function ContractView({ contract, onChange }: ContractViewProps) 
     });
   }
 
+  function handleReset() {
+    setPrompt(DEFAULT_PROMPT);
+    setNotice(null);
+    onChange({
+      session_id: 'ses_draft_001',
+      user_prompt: DEFAULT_PROMPT,
+      allowed_tools: ['read_email', 'search_emails', 'send_email'],
+      allowed_recipients: ['manager@company.com'],
+      allow_attachments: false,
+      max_outbound_sends: 1,
+      created_at: new Date().toISOString(),
+    });
+  }
+
   return (
     <section className="space-y-6">
       <div className="glass-panel relative overflow-hidden p-6">
         <div className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-violet-500/20 blur-3xl" />
-        <div className="relative flex items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04]">
-            <FileText className="h-5 w-5 text-cyan-300" />
+        <div className="relative flex flex-wrap items-start justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04]">
+              <FileText className="h-5 w-5 text-cyan-300" />
+            </div>
+            <div>
+              <h2 className="text-lg font-semibold text-white">Capability Contract</h2>
+              <p className="mt-0.5 text-sm text-slate-400">
+                Compiled once from the trusted user prompt before any untrusted email is read.
+              </p>
+            </div>
           </div>
-          <div>
-            <h2 className="text-lg font-semibold text-white">Capability Contract</h2>
-            <p className="mt-0.5 text-sm text-slate-400">
-              Compiled once from the trusted user prompt before any untrusted email is read.
-            </p>
+
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={() => setShowJson((prev) => !prev)} className="btn-ghost px-3 py-1.5 text-xs">
+              <Code2 className="h-3.5 w-3.5" />
+              {showJson ? 'Hide JSON' : 'View JSON'}
+            </button>
+            <button type="button" onClick={handleReset} className="btn-ghost px-3 py-1.5 text-xs">
+              <RotateCcw className="h-3.5 w-3.5" />
+              Reset
+            </button>
           </div>
         </div>
       </div>
@@ -64,7 +95,7 @@ export default function ContractView({ contract, onChange }: ContractViewProps) 
             rows={3}
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            placeholder="Summarize unread emails from finance@company.com and send a status update to manager@company.com"
+            placeholder={DEFAULT_PROMPT}
             className="field-input resize-y leading-relaxed"
           />
         </label>
@@ -100,6 +131,12 @@ export default function ContractView({ contract, onChange }: ContractViewProps) 
       )}
 
       <ContractEditor contract={contract} onChange={onChange} />
+
+      {showJson && (
+        <pre className="glass-panel overflow-x-auto p-4 font-mono text-xs text-slate-300">
+          {JSON.stringify(contract, null, 2)}
+        </pre>
+      )}
     </section>
   );
 }
