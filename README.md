@@ -209,7 +209,7 @@ Team roles in the five-member plan (see [CONTRIBUTING.md](CONTRIBUTING.md)):
 | 1 | Lead Architect & Policy Engine | Rohith | `backend/schemas.py`, `backend/firewall.py`, `backend/audit.py` |
 | 2 | Agent Runtime & API | Mano | `backend/agent.py`, `backend/tools.py`, `backend/main.py` |
 | 3 | Red Team & Evaluation | Sukumar | `data/seed_data.py`, `eval/run_eval.py`, `eval/attacks.json` |
-| 4 | Frontend & Attack Trail | Saranteja & Sanjjith ([@Sanjjith27](https://github.com/Sanjjith27)) | `frontend/src/*`, Tailwind theme |
+| 4 | Frontend & Attack Trail | Saranteja ([@saran](https://github.com/saran)) & Sanjjith ([@Sanjjith27](https://github.com/Sanjjith27)) | `frontend/src/*`, Tailwind theme |
 | 5 | DevOps, QA & Pitch | Vijayan | `docker-compose.yml`, docs, deployment, demo video |
 
 ## Attribution
