@@ -121,6 +121,13 @@ LeashGuard/
 > Requires Python 3.11+ (and Node.js for the console). Every endpoint is live: each agent run
 > goes `AgentRuntime` -> `ToolProxy` -> `PolicyEngine` before any tool executes.
 
+**Windows, one click:** double-click `start.bat`. On the first run it creates `.env`, installs the
+backend and console packages and seeds the mailbox; then it starts the API and the console in
+their own windows and opens http://localhost:5173. Close those two windows to stop. Run
+`start.bat check` to do only the setup. It uses `.venv` when one exists.
+
+Manual setup:
+
 ```bash
 git clone https://github.com/Sanjjith27/LeashGuard.git
 cd LeashGuard
