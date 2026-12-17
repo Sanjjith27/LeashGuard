@@ -4,6 +4,7 @@ import HitlModal from '../HitlModal';
 import PassportChip from '../PassportChip';
 import StatusBadge from '../StatusBadge';
 import ContractView from '../../views/ContractView';
+import LandingView from '../../views/LandingView';
 import SandboxView from '../../views/SandboxView';
 import { newIdempotencyKey } from '../../lib/idempotency';
 
@@ -116,5 +117,21 @@ describe('ContractView JSON preview and reset', () => {
         max_outbound_sends: 1,
       })
     );
+  });
+});
+
+describe('LandingView', () => {
+  it('renders hero and navigates via CTA buttons', () => {
+    const onNavigate = vi.fn();
+    render(<LandingView firewallEnabled onNavigate={onNavigate} />);
+
+    expect(
+      screen.getByText(/Capability-based execution control for tool-using AI agents/i)
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /launch judge sandbox/i }));
+    fireEvent.click(screen.getByRole('button', { name: /configure contract/i }));
+    expect(onNavigate).toHaveBeenNthCalledWith(1, 'sandbox');
+    expect(onNavigate).toHaveBeenNthCalledWith(2, 'contract');
   });
 });

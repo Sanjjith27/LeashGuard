@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Shield, ShieldOff, FileText, Terminal, BarChart3 } from 'lucide-react';
+import { Shield, ShieldOff, FileText, Terminal, BarChart3, Home } from 'lucide-react';
 import { checkHealth, type IntentContract } from './lib/api';
 import BenchmarksView from './views/BenchmarksView';
 import ContractView from './views/ContractView';
+import LandingView, { type AppTab } from './views/LandingView';
 import SandboxView from './views/SandboxView';
-
-type Tab = 'contract' | 'sandbox' | 'benchmarks';
 
 const INITIAL_CONTRACT: IntentContract = {
   session_id: 'ses_draft_001',
@@ -18,7 +17,7 @@ const INITIAL_CONTRACT: IntentContract = {
 };
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<Tab>('contract');
+  const [activeTab, setActiveTab] = useState<AppTab>('landing');
   const [firewallEnabled, setFirewallEnabled] = useState<boolean>(true);
   const [contract, setContract] = useState<IntentContract>(INITIAL_CONTRACT);
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
@@ -27,7 +26,8 @@ export default function App() {
     void checkHealth().then((res) => setApiOnline(res.status === 'ok'));
   }, []);
 
-  const tabs: { id: Tab; label: string; icon: typeof FileText }[] = [
+  const tabs: { id: AppTab; label: string; icon: typeof FileText }[] = [
+    { id: 'landing', label: 'Overview', icon: Home },
     { id: 'contract', label: 'Contract', icon: FileText },
     { id: 'sandbox', label: 'Judge Sandbox', icon: Terminal },
     { id: 'benchmarks', label: 'Benchmarks', icon: BarChart3 },
@@ -35,16 +35,20 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
-      <header className="bg-arctic-shell text-white border-b border-slate-800">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      <header className="bg-arctic-shell text-white border-b border-slate-800 sticky top-0 z-40">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-8">
-            <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setActiveTab('landing')}
+              className="flex items-center gap-2.5 text-left hover:opacity-90 transition-opacity"
+            >
               <Shield className="w-6 h-6 text-arctic-highlight" />
               <span className="font-semibold text-lg tracking-tight">LeashGuard</span>
-              <span className="text-xs px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+              <span className="hidden sm:inline text-xs px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
                 Zero-Trust Console
               </span>
-            </div>
+            </button>
 
             <nav className="flex items-center gap-1 h-16">
               {tabs.map(({ id, label, icon: Icon }) => {
@@ -54,14 +58,14 @@ export default function App() {
                     key={id}
                     type="button"
                     onClick={() => setActiveTab(id)}
-                    className={`h-full px-4 flex items-center gap-2 text-sm font-medium border-b-2 transition-colors ${
+                    className={`h-full px-3 sm:px-4 flex items-center gap-2 text-sm font-medium border-b-2 transition-colors ${
                       isActive
                         ? 'border-arctic-accent text-white'
                         : 'border-transparent text-slate-400 hover:text-slate-200 hover:border-slate-700'
                     }`}
                   >
                     <Icon className="w-4 h-4" />
-                    {label}
+                    <span className="hidden md:inline">{label}</span>
                   </button>
                 );
               })}
@@ -106,12 +110,22 @@ export default function App() {
       </header>
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        {activeTab === 'landing' && (
+          <LandingView firewallEnabled={firewallEnabled} onNavigate={setActiveTab} />
+        )}
         {activeTab === 'contract' && <ContractView contract={contract} onChange={setContract} />}
         {activeTab === 'sandbox' && (
           <SandboxView contract={contract} firewallEnabled={firewallEnabled} />
         )}
         {activeTab === 'benchmarks' && <BenchmarksView />}
       </main>
+
+      <footer className="border-t border-slate-200 bg-white">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+          <span>LeashGuard — Deterministic Agent Firewall</span>
+          <span>Arctic Zero-Trust Console • MIT License</span>
+        </div>
+      </footer>
     </div>
   );
 }
