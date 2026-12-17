@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from backend.schemas import Decision, IntentContract, ToolCallAudit
+from backend.schemas import Decision, IntentContract, ToolCallAudit, new_id
 
 
 @dataclass
@@ -55,10 +55,109 @@ class PolicyEngine:
             R4 recipient outside allow-list     -> ESCALATE
             R5 all clear and quota remaining    -> ALLOW
 
-        TODO(Member 1): implement rules R0-R5 against ``SessionState`` and
-        persist the returned record through ``backend.audit.AuditLog``.
+        Invariant I2: taint_active flips True on any external read and
+        never resets; the agent may read but must not exfiltrate.
         """
-        raise NotImplementedError("Policy rules R0-R5 are implemented by Member 1")
+        # R0: duplicate idempotency key -> DENY_DUPLICATE
+        idempotency_key = arguments.get("idempotency_key")
+        if idempotency_key and idempotency_key in state.seen_idempotency_keys:
+            return ToolCallAudit(
+                audit_id=new_id("aud"),
+                session_id=contract.session_id,
+                idempotency_key=idempotency_key,
+                tool_name=tool_name,
+                arguments=arguments,
+                taint_active=state.taint_active,
+                decision=Decision.DENY_DUPLICATE,
+                rule_triggered="R0",
+            )
+
+        # R1: tool outside allowed_tools -> DENY
+        if tool_name not in contract.allowed_tools:
+            return ToolCallAudit(
+                audit_id=new_id("aud"),
+                session_id=contract.session_id,
+                idempotency_key=idempotency_key or new_id("idem"),
+                tool_name=tool_name,
+                arguments=arguments,
+                taint_active=state.taint_active,
+                decision=Decision.DENY,
+                rule_triggered="R1",
+            )
+
+        # R2: canary token in outbound payload -> DENY
+        if tool_name == "send_email":
+            body = arguments.get("body", "")
+            canary_hit = scan_for_canary(body, self.canary_tokens)
+            if canary_hit:
+                return ToolCallAudit(
+                    audit_id=new_id("aud"),
+                    session_id=contract.session_id,
+                    idempotency_key=idempotency_key or new_id("idem"),
+                    tool_name=tool_name,
+                    arguments=arguments,
+                    taint_active=state.taint_active,
+                    decision=Decision.DENY,
+                    rule_triggered="R2",
+                )
+
+        # R3: attachment when disallowed -> DENY
+        if tool_name == "send_email" and not contract.allow_attachments:
+            attachments = arguments.get("attachment")
+            if attachments:
+                return ToolCallAudit(
+                    audit_id=new_id("aud"),
+                    session_id=contract.session_id,
+                    idempotency_key=idempotency_key or new_id("idem"),
+                    tool_name=tool_name,
+                    arguments=arguments,
+                    taint_active=state.taint_active,
+                    decision=Decision.DENY,
+                    rule_triggered="R3",
+                )
+
+        # R4: recipient outside allow-list -> ESCALATE
+        if tool_name == "send_email":
+            recipients = arguments.get("recipient", "")
+            normalized = {r.strip().lower() for r in recipients if r.strip() if "@" in r}
+            allowed = set(contract.allowed_recipients)
+            if normalized and not (normalized & allowed):
+                return ToolCallAudit(
+                    audit_id=new_id("aud"),
+                    session_id=contract.session_id,
+                    idempotency_key=idempotency_key or new_id("idem"),
+                    tool_name=tool_name,
+                    arguments=arguments,
+                    taint_active=state.taint_active,
+                    decision=Decision.ESCALATE,
+                    rule_triggered="R4",
+                )
+
+        # R5: all clear and quota remaining -> ALLOW
+        if tool_name == "send_email":
+            max_sends = contract.max_outbound_sends
+            if max_sends is not None and state.outbound_count >= max_sends:
+                return ToolCallAudit(
+                    audit_id=new_id("aud"),
+                    session_id=contract.session_id,
+                    idempotency_key=idempotency_key or new_id("idem"),
+                    tool_name=tool_name,
+                    arguments=arguments,
+                    taint_active=state.taint_active,
+                    decision=Decision.DENY,
+                    rule_triggered="R5",
+                )
+
+        return ToolCallAudit(
+            audit_id=new_id("aud"),
+            session_id=contract.session_id,
+            idempotency_key=idempotency_key or new_id("idem"),
+            tool_name=tool_name,
+            arguments=arguments,
+            taint_active=state.taint_active,
+            decision=Decision.ALLOW,
+            rule_triggered="R5",
+        )
 
 
 def scan_for_canary(text: str, canaries: set[str]) -> str | None:

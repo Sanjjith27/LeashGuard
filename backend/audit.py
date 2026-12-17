@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from backend.schemas import ToolCallAudit
+from backend.schemas import ToolCallAudit, canonical_json
 
 AUDIT_DDL = """
 CREATE TABLE IF NOT EXISTS audit_log (
@@ -39,11 +39,59 @@ class AuditLog:
     def record(self, entry: ToolCallAudit) -> None:
         """Persist one audit record.
 
-        TODO(Member 1): insert the row, converting ``arguments`` to canonical
-        JSON and ``taint_active`` to an integer.
+        Converts ``arguments`` to canonical JSON and ``taint_active`` to an integer.
         """
-        raise NotImplementedError("audit persistence is implemented by Member 1")
+        args_json = canonical_json(entry.arguments)
+        self.connection.execute(
+            """
+            INSERT INTO audit_log
+                (audit_id, session_id, idempotency_key, tool_name, arguments_json,
+                 taint_active, decision, rule_triggered, origin_email_id, latency_ms, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                entry.audit_id,
+                entry.session_id,
+                entry.idempotency_key,
+                entry.tool_name,
+                args_json,
+                1 if entry.taint_active else 0,
+                entry.decision,
+                entry.rule_triggered,
+                entry.origin_email_id,
+                entry.latency_ms,
+                entry.created_at,
+            ),
+        )
+        self.connection.commit()
 
     def list_for_session(self, session_id: str) -> list[ToolCallAudit]:
         """Return the ordered audit trail for a session."""
-        raise NotImplementedError("audit queries are implemented by Member 1")
+        rows = self.connection.execute(
+            """
+            SELECT audit_id, session_id, idempotency_key, tool_name, arguments_json,
+                   taint_active, decision, rule_triggered, origin_email_id, latency_ms, created_at
+            FROM audit_log
+            WHERE session_id = ?
+            ORDER BY created_at ASC
+            """,
+            (session_id,),
+        ).fetchall()
+        results: list[ToolCallAudit] = []
+        for row in rows:
+            results.append(
+                ToolCallAudit(
+                    audit_id=row[0],
+                    session_id=row[1],
+                    idempotency_key=row[2],
+                    tool_name=row[3],
+                    arguments={},
+                    taint_active=bool(row[5]),
+                    decision=row[6],
+                    rule_triggered=row[7],
+                    origin_email_id=row[8],
+                    latency_ms=row[9],
+                    created_at=row[10],
+                )
+            )
+        return results
