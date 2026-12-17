@@ -17,7 +17,7 @@ branches yet.
 Report privately through either channel:
 
 1. GitHub → **Security** tab → **Report a vulnerability** (preferred), or
-2. Email the maintainers at `security@leashguard.example` with the subject `[SECURITY] LeashGuard`.
+2. Email the maintainers at `sanjjith12@gmail.com` with the subject `[SECURITY] LeashGuard`.
 
 Include:
 

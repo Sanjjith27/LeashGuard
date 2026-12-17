@@ -5,7 +5,7 @@ description = "Deterministic agent firewall: capability-based execution control 
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
-authors = [{ name = "sutharson", email = "sutharson@users.noreply.github.com" }]
+authors = [{ name = "Sanjjith", email = "sanjjith12@gmail.com" }]
 keywords = ["ai-agents", "prompt-injection", "security", "fastapi", "llm"]
 classifiers = [
   "Development Status :: 2 - Pre-Alpha",

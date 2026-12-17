@@ -198,9 +198,9 @@ judge. All fixtures are synthetic — addresses use reserved `.test` domains onl
 
 ## Maintainers
 
-| Maintainer | GitHub | Ownership |
-| --- | --- | --- |
-| Project owner / policy engine | [@Sanjjith27](https://github.com/Sanjjith27) | `backend/schemas.py`, `backend/firewall.py`, `backend/audit.py` |
+| Maintainer | GitHub | Contact | Ownership |
+| --- | --- | --- | --- |
+| Project owner / policy engine | [@Sanjjith27](https://github.com/Sanjjith27) | sanjjith12@gmail.com | `backend/schemas.py`, `backend/firewall.py`, `backend/audit.py` |
 
 Additional roles in the five-member plan (see [CONTRIBUTING.md](CONTRIBUTING.md)) are open and will
 be listed here as contributors join:
@@ -222,4 +222,4 @@ All data in this repository is synthetic. See [SECURITY.md](SECURITY.md) for the
 
 ## License
 
-Released under the [MIT License](LICENSE). Copyright © 2026 LeashGuard Contributors (sutharson).
+Released under the [MIT License](LICENSE). Copyright © 2026 Sanjjith (LeashGuard Contributors).
