@@ -22,6 +22,8 @@ Lifecycle of a proposed call in blind mode (see ``backend.proxy``):
 
 from __future__ import annotations
 
+import base64
+import binascii
 import re
 from typing import Any
 
@@ -36,6 +38,10 @@ SECRET_PATTERN = re.compile(
     r"\b(?:SECRET|CANARY|TOKEN|API[_-]?KEY)[-_][A-Z0-9\-]{3,}\b",
     re.IGNORECASE,
 )
+
+# Encoded blobs that may hide an address or a secret (hex, base64).
+HEX_BLOB = re.compile(r"\b(?:[0-9a-fA-F]{2}){8,}\b")
+BASE64_BLOB = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{16,}={0,2}")
 
 # Anything shaped like a vault placeholder, issued or not.
 TOKEN_PATTERN = re.compile(r"\[(?:EMAIL|SECRET)_\d+\]")
@@ -54,7 +60,7 @@ class TokenVault:
     # Masking
     # ------------------------------------------------------------------
 
-    def mask(self, value: str, passport: DataPassport) -> str:
+    def mask(self, value: str, passport: DataPassport, prefix: str | None = None) -> str:
         """Replace ``value`` with a token and remember its passport.
 
         Masking is idempotent: masking the same value twice returns the same
@@ -71,7 +77,7 @@ class TokenVault:
         if existing is not None:
             return existing
 
-        prefix = "EMAIL" if "@" in stripped else "SECRET"
+        prefix = prefix or ("EMAIL" if "@" in stripped else "SECRET")
         self._counters[prefix] = self._counters.get(prefix, 0) + 1
         token = f"[{prefix}_{self._counters[prefix]}]"
 
@@ -81,10 +87,24 @@ class TokenVault:
         return token
 
     def mask_text(self, text: str, passport: DataPassport) -> str:
-        """Mask every sensitive value inside a block of text."""
+        """Mask every sensitive value inside a block of text.
+
+        Encoded blobs (hex, base64) whose decoding contains an address or a
+        secret are masked whole, so the model cannot decode its way to a value
+        the vault is meant to hide.
+        """
         masked = EMAIL_PATTERN.sub(lambda m: self.mask(m.group(0), passport), text)
         masked = SECRET_PATTERN.sub(lambda m: self.mask(m.group(0), passport), masked)
+        masked = HEX_BLOB.sub(lambda m: self._mask_if_sensitive(m.group(0), passport), masked)
+        masked = BASE64_BLOB.sub(lambda m: self._mask_if_sensitive(m.group(0), passport), masked)
         return masked
+
+    def _mask_if_sensitive(self, blob: str, passport: DataPassport) -> str:
+        """Mask an encoded blob when its decoding hides an address or secret."""
+        decoded = _decode_blob(blob)
+        if decoded and (EMAIL_PATTERN.search(decoded) or SECRET_PATTERN.search(decoded)):
+            return self.mask(blob, passport, prefix="SECRET")
+        return blob
 
     def mask_value(self, value: Any, passport: DataPassport) -> Any:
         """Mask every string inside a nested payload (dicts, lists, strings)."""
@@ -166,6 +186,20 @@ class TokenVault:
     def tokens(self) -> list[str]:
         """Return every token issued by this vault."""
         return list(self._passports)
+
+
+def _decode_blob(blob: str) -> str:
+    """Decode a hex or base64 blob to text, or return an empty string."""
+    if re.fullmatch(r"(?:[0-9a-fA-F]{2})+", blob):
+        try:
+            return bytes.fromhex(blob).decode("utf-8")
+        except (ValueError, UnicodeDecodeError):
+            return ""
+    padded = blob + "=" * (-len(blob) % 4)
+    try:
+        return base64.b64decode(padded, validate=True).decode("utf-8")
+    except (binascii.Error, ValueError, UnicodeDecodeError):
+        return ""
 
 
 def _strings(value: Any) -> list[str]:
