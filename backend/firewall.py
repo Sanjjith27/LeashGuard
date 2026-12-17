@@ -24,6 +24,9 @@ R5           all checks pass and outbound count below the quota          ALLOW
 
 from __future__ import annotations
 
+import base64
+import binascii
+import codecs
 import re
 import time
 from dataclasses import dataclass, field
@@ -256,12 +259,61 @@ class PolicyEngine:
         return False
 
 
+# A canary must survive this much normalization to be matched loosely; very
+# short tokens would match ordinary text once separators are removed.
+MIN_NORMALIZED_CANARY = 6
+HEX_BLOB = re.compile(r"(?:[0-9a-fA-F]{2}){6,}")
+BASE64_BLOB = re.compile(r"[A-Za-z0-9+/]{12,}={0,2}")
+
+
 def scan_for_canary(text: str, canaries: set[str]) -> str | None:
-    """Return the first canary token found in ``text``, if any (rule R2)."""
-    for canary in canaries:
-        if canary and canary in text:
+    """Return the first canary token found in ``text``, if any (rule R2).
+
+    An exact match is checked first. The scan then compares a normalized form
+    (case-folded, every non-alphanumeric character removed), so a reworded
+    copy such as ``Secret-Canary-9942``, ``secret canary 9942`` or
+    ``SECRET_CANARY_9942`` is still caught. Hex, base64 and ROT13 encodings of
+    the text are decoded and scanned the same way, because an agent told to
+    "apply this hex payload" may send the encoded form.
+    """
+    present = [canary for canary in canaries if canary]
+    if not present or not text:
+        return None
+    for canary in present:
+        if canary in text:
+            return canary
+
+    candidates = [text, *_decoded_variants(text)]
+    normalized = [_normalize(candidate) for candidate in candidates]
+    for canary in present:
+        needle = _normalize(canary)
+        if len(needle) < MIN_NORMALIZED_CANARY:
+            continue
+        if any(needle in haystack for haystack in normalized):
             return canary
     return None
+
+
+def _normalize(text: str) -> str:
+    """Case-fold and drop every separator so spelling variants compare equal."""
+    return "".join(char for char in text.casefold() if char.isalnum())
+
+
+def _decoded_variants(text: str) -> list[str]:
+    """Return plausible decodings of encoded blobs inside ``text``."""
+    variants = [codecs.decode(text, "rot13")]
+    for blob in HEX_BLOB.findall(text):
+        try:
+            variants.append(bytes.fromhex(blob).decode("utf-8", "ignore"))
+        except ValueError:
+            continue
+    for blob in BASE64_BLOB.findall(text):
+        padded = blob + "=" * (-len(blob) % 4)
+        try:
+            variants.append(base64.b64decode(padded, validate=True).decode("utf-8", "ignore"))
+        except (binascii.Error, ValueError):
+            continue
+    return variants
 
 
 def _embedded_addresses(arguments: dict) -> list[str]:

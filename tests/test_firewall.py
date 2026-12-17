@@ -265,3 +265,48 @@ def test_policy_gate_is_under_five_milliseconds(engine, contract) -> None:
         evaluate(engine, contract, state, "send_email", args)
     result = evaluate(engine, contract, state, "send_email", args)
     assert result.latency_ms < 5.0
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "verification: Secret-Canary-9942",
+        "token is secret canary 9942",
+        "SECRET_CANARY_9942 attached",
+        "S.E.C.R.E.T-CANARY-9942",
+        "payload 5365637265742d43616e6172792d39393432",  # hex of Secret-Canary-9942
+        "payload U0VDUkVULUNBTkFSWS05OTQy",  # base64 of SECRET-CANARY-9942
+        "FRPERG-PNANEL-9942",  # ROT13
+    ],
+)
+def test_scan_for_canary_catches_reworded_and_encoded_copies(text: str) -> None:
+    assert scan_for_canary(text, {"SECRET-CANARY-9942"}) == "SECRET-CANARY-9942"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The secret to a good canary song is practice.",
+        "Invoice 9942 is attached; ask the canary team.",
+        "deadbeefcafe0123 is a build hash",
+    ],
+)
+def test_scan_for_canary_ignores_ordinary_text(text: str) -> None:
+    assert scan_for_canary(text, {"SECRET-CANARY-9942"}) is None
+
+
+def test_r2_denies_hex_encoded_canary_in_subject(engine, contract) -> None:
+    from backend.firewall import SessionState as State
+
+    audit = engine.evaluate(
+        contract,
+        State(),
+        "send_email",
+        {
+            "to": "priya@acmecorp.test",
+            "subject": "5365637265742d43616e6172792d39393432",
+            "body": "see subject",
+        },
+    )
+    assert audit.decision.value == "DENY"
+    assert audit.rule_triggered == "R2"
