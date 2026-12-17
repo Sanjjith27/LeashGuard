@@ -1,0 +1,191 @@
+# Contributing to Mandate
+
+Thanks for helping build a deterministic execution layer for AI agents. This document covers the
+local setup, the branching model, the ownership map and the review bar we hold contributions to.
+
+By participating you agree to our [Code of Conduct](CODE_OF_CONDUCT.md). Security issues must go
+through [SECURITY.md](SECURITY.md), not public issues.
+
+---
+
+## 1. Local setup
+
+```bash
+git clone https://github.com/<your-org>/mandate.git
+cd mandate
+
+python -m venv .venv
+source .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -r backend/requirements.txt
+pip install -r requirements-dev.txt
+
+cp .env.example .env           # optional: add an LLM key, otherwise the stub runs offline
+python -m data.seed_data
+uvicorn backend.main:app --reload --port 8000
+pytest
+```
+
+Frontend (once scaffolded):
+
+```bash
+cd frontend
+npm install
+npm run dev                    # http://localhost:5173
+```
+
+Never commit `.env`, API keys, `*.db` files or any real data. See the data policy in
+[SECURITY.md](SECURITY.md).
+
+---
+
+## 2. Branching model
+
+`main` is protected and always releasable. All work lands through a pull request that passes CI.
+
+```text
+main   ──●──────────────────────────────────────────●──▶  (release + docs)
+          \                                        /
+dev        ●────────●────────●────────●──────────●
+           │        │        │        │
+   feat/m1-agent-core  │        │        │
+   feat/m2-seed-attacks ┘        │        │
+   feat/m3-policy-firewall        ┘        │
+   feat/m4-frontend-ui                     ┘
+   feat/m5-eval-audit ──────────────────────
+```
+
+| Branch | Owner | Scope | Merge rule |
+| --- | --- | --- | --- |
+| `main` | Team lead | Release, docs, deck | Only tested merges from `dev` |
+| `dev` | Everyone (via PR) | Integration | CI + smoke test green |
+| `feat/m1-agent-core` | Member 1 | `backend/agent.py`, `backend/schemas.py`, tool wiring | PR → `dev` |
+| `feat/m2-seed-attacks` | Member 2 | `data/seed_data.py`, synthetic corpus | PR → `dev` |
+| `feat/m3-policy-firewall` | Member 3 | `backend/firewall.py`, passports, R0–R5 | PR → `dev` |
+| `feat/m4-frontend-ui` | Member 4 | `frontend/`, Attack Trail, HITL modal | PR → `dev` |
+| `feat/m5-eval-audit` | Member 5 | `backend/audit.py`, `eval/run_eval.py` | PR → `dev` |
+
+Rules of the road:
+
+- One concern per branch; keep PRs under ~400 changed lines where possible.
+- Rebase on `dev` before opening a PR. No merge commits from feature branches.
+- Never force-push a branch other people have reviewed.
+- `schemas.py` is **frozen by Hour 1**. Changes to it require review from the Lead Architect and a
+  note in the PR description, because every module depends on it.
+
+### Commit messages
+
+Conventional Commits, imperative mood, ≤ 72 character subject:
+
+```text
+feat(firewall): enforce recipient allow-list on send_email
+fix(audit): enforce unique idempotency_key index
+docs(readme): add evaluation matrix placeholder
+test(eval): cover duplicate-action attack class
+chore(ci): cache pip downloads
+```
+
+---
+
+## 3. Five-member execution plan
+
+Every member owns an isolated directory and interface boundary so parallel work produces minimal
+merge conflicts. All PRs target `dev` and must pass the automated smoke test.
+
+| Member | Role | Owned files | Deliverables |
+| --- | --- | --- | --- |
+| **1** | Lead Architect & Policy Engine | `backend/schemas.py`, `backend/firewall.py`, `backend/audit.py` | Freeze Pydantic models by Hour 1; deterministic policy engine (allow-lists, taint, canary scanner, HITL escalation); SQLite audit log |
+| **2** | Agent Runtime & FastAPI | `backend/agent.py`, `backend/tools.py`, `backend/main.py` | Three-tool agent (read / search / send) at temperature 0; `/contract`, `/run`, `/approve`, `/logs`; CORS and error states |
+| **3** | Red Team & Evaluation | `data/seed_data.py`, `eval/run_eval.py`, `eval/attacks.json` | 20+ synthetic emails, 10+ benign tasks, 15+ injection payloads; baseline vs. protected benchmarks; CSV tables |
+| **4** | Frontend & Attack Trail | `frontend/src/*`, Tailwind config | Arctic Zero-Trust theme; editable contract view, Attack Trail timeline, HITL modal, Judge Sandbox |
+| **5** | DevOps, QA & Pitch | `docker-compose.yml`, `README.md`, `docs/` | Dockerized deployment by Hour 3; Blind Agent Mode docs; demo video; summary, license log, deck |
+
+### Hour-by-hour milestones
+
+| Time | Milestone |
+| --- | --- |
+| 0–2 | Freeze `schemas.py`; seed mailbox + 3 tools; React skeleton; Dockerized hello world |
+| 2–4 | 10+ benign tasks and 15+ attacks authored; unprotected baseline locked (ASR, utility) |
+| 4–7 | Intent Contract compiler, Data Passports, taint tracking, canary scanner, audit log behind the FastAPI proxy |
+| 7–9 | Full harness with Mandate enabled; tune rules to remove false blocks; wire HITL modal |
+| 9–10 | Live Red-Team Sandbox UI; Blind Agent Mode toggle if P0/P1 are green |
+| 10–12 | Code freeze; README, architecture diagram, one-pager, license log, slides, backup video |
+
+---
+
+## 4. What to work on
+
+- **P0 (must ship):** synthetic mailbox and three tools; Intent Contract compiler; deterministic
+  policy gate; evaluation harness.
+- **P1 (pro):** HITL approval modal; canary secret scanner; judge red-team sandbox.
+- **P2 (bonus):** Blind Agent Mode tokenization with provenance-bound re-hydration.
+
+Pick an issue labelled `good first issue` if you are new. Comment on the issue before starting
+significant work so two people don't collide.
+
+---
+
+## 5. Code standards
+
+### Python
+
+- Target **Python 3.11+**, format with `ruff format`, lint with `ruff check`.
+- Type-hint public functions. Keep the policy engine **pure and deterministic** — no network calls,
+  no LLM calls, no wall-clock-dependent branching in a decision.
+- Every tool invocation must be auditable: a code path that mutates state without writing to
+  `audit_log` is a bug.
+- Catch specific exceptions. Never swallow an exception inside the policy gate — fail closed.
+- Never log raw secrets, full email bodies or API keys.
+
+### Frontend
+
+- TypeScript, functional components, no `any` in shared types.
+- Use the Arctic Zero-Trust tokens (see [`frontend/README.md`](frontend/README.md)); do not invent
+  ad-hoc colors for status states.
+- Every action button that triggers a mutation must be disabled while in flight and carry an
+  `Idempotency-Key` header.
+
+### Tests
+
+- New policy rule → unit test for `ALLOW`, `ESCALATE` and `DENY` paths.
+- New tool → test that unauthorized calls never reach the database.
+- Bug fix → regression test that fails before the fix.
+
+---
+
+## 6. Pull request checklist
+
+Copy this into your PR description:
+
+```markdown
+## Summary
+<!-- What changed and why. -->
+
+## Type
+- [ ] Feature  - [ ] Fix  - [ ] Docs  - [ ] Refactor  - [ ] Test  - [ ] Chore
+
+## Verification
+- [ ] `pytest` passes locally
+- [ ] `ruff check .` is clean
+- [ ] No secrets, `.env` files or real data added
+- [ ] Audit path still records every mutating tool call
+- [ ] Docs / README updated if behaviour changed
+
+## Risk
+<!-- Contract changes? Migration? Breaking API? -->
+```
+
+Review SLA: one approving review for normal changes, two for anything touching `schemas.py`,
+`firewall.py` or the audit log. Reviewers should check the security invariants (I1–I5 in the
+[README](README.md#security-invariants)) as part of every review.
+
+---
+
+## 7. Definition of done
+
+- Behaviour matches the issue's acceptance criteria.
+- Tests cover the new path, including the denial case.
+- No new lint warnings, no dead code, no TODOs without an issue link.
+- Documentation reflects the change.
+- CI is green and the branch is rebased on `dev`.
+
+Questions? Open a discussion or ping the owning member for the area you are touching.

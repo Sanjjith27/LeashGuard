@@ -1,0 +1,51 @@
+name: Bug report
+description: Report a defect in Mandate
+title: "[bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not report security vulnerabilities here.** Use the private process in SECURITY.md.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Seed the database with ...
+        2. POST /api/run with ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Policy engine
+        - Agent runtime
+        - API
+        - Data / fixtures
+        - Evaluation harness
+        - Frontend
+        - Docs
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Commit or version
+      placeholder: main @ abc1234
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs or audit rows
+      render: shell

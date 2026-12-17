@@ -1,0 +1,14 @@
+# Default owners. Replace with real handles/teams before the first release.
+*                       @mandate-leads
+
+/backend/schemas.py     @mandate-leads @mandate-policy
+/backend/firewall.py    @mandate-leads @mandate-policy
+/backend/audit.py       @mandate-leads @mandate-policy
+/backend/agent.py       @mandate-runtime
+/backend/tools.py       @mandate-runtime
+/backend/main.py        @mandate-runtime
+/data/                  @mandate-redteam
+/eval/                  @mandate-redteam
+/frontend/              @mandate-ui
+/docs/                  @mandate-leads
+/.github/               @mandate-leads

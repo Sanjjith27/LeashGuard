@@ -1,0 +1,42 @@
+name: Feature request
+description: Propose a capability or improvement
+title: "[feat]: "
+labels: ["enhancement", "triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What gap does this close? Which invariant or rule does it relate to?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: Describe the change, including API or schema impact.
+    validations:
+      required: true
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      options:
+        - P0 — MVP
+        - P1 — Pro
+        - P2 — Bonus
+        - Later
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: checkboxes
+    id: invariants
+    attributes:
+      label: Security checklist
+      options:
+        - label: This does not let the LLM widen the Intent Contract (I1)
+        - label: This does not reset session taint (I2)
+        - label: This keeps enforcement outside the model loop (I3)
