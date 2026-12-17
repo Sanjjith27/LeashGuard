@@ -5,7 +5,9 @@ import PassportChip from '../PassportChip';
 import StatusBadge from '../StatusBadge';
 import ContractView from '../../views/ContractView';
 import LandingView from '../../views/LandingView';
+import LoginView from '../../views/LoginView';
 import SandboxView from '../../views/SandboxView';
+import StoriesView from '../../views/StoriesView';
 import { newIdempotencyKey } from '../../lib/idempotency';
 
 describe('StatusBadge', () => {
@@ -141,5 +143,62 @@ describe('LandingView', () => {
     expect(screen.getByText(/R1 • Read-Only Capability/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Tainted Escalation' }));
     expect(screen.getByText(/R4 • Tainted Outbound Gate/)).toBeInTheDocument();
+  });
+});
+
+describe('LoginView', () => {
+  it('validates email/password, toggles create account rules, and signs in', () => {
+    const onLogin = vi.fn();
+    render(<LoginView onLogin={onLogin} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    expect(screen.getByText(/At least 8 characters/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Sign in' })[0]);
+    fireEvent.change(screen.getByLabelText('Email ID'), {
+      target: { value: 'saranteja@leashguard.dev' },
+    });
+    fireEvent.change(screen.getByLabelText('Password'), {
+      target: { value: 'StrongPass1!' },
+    });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Sign in' })[1]);
+
+    expect(onLogin).toHaveBeenCalledWith('saranteja@leashguard.dev');
+  });
+
+  it('supports OTP sign-in flow', () => {
+    const onLogin = vi.fn();
+    render(<LoginView onLogin={onLogin} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /forgot password\? sign in with otp/i }));
+    fireEvent.change(screen.getByLabelText('Email ID'), {
+      target: { value: 'otp@leashguard.dev' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send OTP' }));
+
+    const statusText = screen.getByRole('status').textContent ?? '';
+    const match = statusText.match(/Demo OTP: (\d{6})/);
+    expect(match).not.toBeNull();
+
+    fireEvent.change(screen.getByLabelText('6-digit OTP'), {
+      target: { value: match![1] },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Verify and sign in' }));
+    expect(onLogin).toHaveBeenCalledWith('otp@leashguard.dev');
+  });
+});
+
+describe('StoriesView', () => {
+  it('filters stories by industry and opens case study modal', () => {
+    render(<StoriesView />);
+    expect(screen.getByText(/Meridian Pay/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'DevTools' }));
+    expect(screen.getByText('Kestrel DevTools')).toBeInTheDocument();
+    expect(screen.queryByText(/Meridian Pay/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /read kestrel devtools story/i }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByText('R5 • Duplicate Guard')).toBeInTheDocument();
   });
 });
