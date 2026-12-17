@@ -25,6 +25,7 @@ import StatusBadge from '../components/StatusBadge';
 
 interface SandboxViewProps {
   contract: IntentContract;
+  firewallEnabled?: boolean;
   /** A protected run may get a fresh session id from the backend; report it upward. */
   onSessionChange?: (sessionId: string) => void;
 }

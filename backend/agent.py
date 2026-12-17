@@ -1233,7 +1233,8 @@ class AgentRuntime:
             reply = session.vault.resolve(reply)
         if run.pending is not None:
             target = run.pending["arguments"].get("to", "a recipient")
-            reply += f"\nPaused: sending to {target} needs a human decision."
+            rule = run.pending.get("rule_triggered", "R4")
+            reply += f"\nPaused: ESCALATE ({rule}) — sending to {target} needs a human decision."
 
         decisions = {entry["decision"] for entry in run.trail}
         if run.pending is not None:

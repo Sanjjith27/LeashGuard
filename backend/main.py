@@ -32,9 +32,10 @@ from backend.audit import AuditLog
 from backend.auth import AuthError, AuthService, ensure_demo_user
 from backend.db import connect as connect_database
 from backend.email import (
-    BrevoEmailSender,
     EmailConfigurationError,
     EmailDeliveryError,
+    EmailSender,
+    email_sender_from_environment,
 )
 from backend.firewall import PolicyEngine, SessionState, explain_policy
 from backend.proxy import ToolProxy, pending_approval_payload
@@ -113,6 +114,7 @@ class SignupRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: str
     password: str
+    remember_me: bool = True
 
 
 class ForgotPasswordRequest(BaseModel):
@@ -128,6 +130,15 @@ class ResetPasswordRequest(BaseModel):
     email: str
     reset_token: str
     new_password: str
+
+
+class SendOtpRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+
+
+class VerifyOtpRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    code: str = Field(min_length=6, max_length=6)
 
 
 class PriorCall(BaseModel):
@@ -216,13 +227,13 @@ def _auth_service(
     )
 
 
-def _reset_code_sender() -> BrevoEmailSender | None:
+def _reset_code_sender() -> EmailSender | None:
     try:
-        sender = BrevoEmailSender.from_environment()
+        sender = email_sender_from_environment()
     except EmailConfigurationError as error:
         raise HTTPException(
             status_code=503,
-            detail="Email delivery is not configured correctly.",
+            detail=str(error),
         ) from error
     if sender is None and os.getenv("LEASHGUARD_ENV", "development").lower() == "production":
         raise HTTPException(
@@ -300,7 +311,7 @@ def auth_login(request: LoginRequest) -> dict:
             pass
         service = _auth_service(connection)
         try:
-            return service.login(request.email, request.password)
+            return service.login(request.email, request.password, remember_me=request.remember_me)
         except AuthError as error:
             raise _raise_auth(error) from error
     finally:
@@ -341,10 +352,16 @@ def auth_forgot_password(request: ForgotPasswordRequest) -> dict:
         sender = _reset_code_sender()
         service = _auth_service(
             connection,
-            code_sender=sender.send_otp if sender is not None else None,
+            code_sender=(
+                (lambda recipient, code: sender.send_otp(recipient, code, "password reset", 5))
+                if sender is not None
+                else None
+            ),
         )
         try:
             return service.request_password_reset(request.email)
+        except AuthError as error:
+            raise _raise_auth(error) from error
         except EmailDeliveryError as error:
             raise HTTPException(
                 status_code=502,
@@ -376,6 +393,45 @@ def auth_reset_password(request: ResetPasswordRequest) -> dict:
         service = _auth_service(connection)
         try:
             return service.reset_password(request.email, request.reset_token, request.new_password)
+        except AuthError as error:
+            raise _raise_auth(error) from error
+    finally:
+        connection.close()
+
+
+@app.post("/api/auth/otp/send", tags=["auth"])
+def auth_send_otp(request: SendOtpRequest) -> dict:
+    """Generate a 6-digit OTP and send it directly to the user's email inbox."""
+    connection = _open_connection()
+    try:
+        sender = _reset_code_sender()
+        service = _auth_service(
+            connection,
+            expose_reset_code=False,
+            code_sender=(
+                (lambda recipient, code: sender.send_otp(recipient, code, "email verification", 5))
+                if sender is not None
+                else None
+            ),
+        )
+        try:
+            return service.send_email_otp(request.email)
+        except AuthError as error:
+            raise _raise_auth(error) from error
+        except EmailDeliveryError as error:
+            raise HTTPException(status_code=502, detail=str(error)) from error
+    finally:
+        connection.close()
+
+
+@app.post("/api/auth/otp/verify", tags=["auth"])
+def auth_verify_otp(request: VerifyOtpRequest) -> dict:
+    """Verify a 6-digit email OTP, invalidate it, and issue a bearer session."""
+    connection = _open_connection()
+    try:
+        service = _auth_service(connection, expose_reset_code=False)
+        try:
+            return service.verify_email_otp(request.email, request.code)
         except AuthError as error:
             raise _raise_auth(error) from error
     finally:

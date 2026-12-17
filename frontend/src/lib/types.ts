@@ -80,6 +80,8 @@ export interface ApprovalResponse {
   rule_triggered: string;
   reply?: string;
   trail?: ToolCallAudit[];
+  sent?: SentMessage[];
+  resumed?: boolean;
   pending_approval?: PendingApproval | null;
   execution?: Record<string, unknown> | null;
 }
@@ -100,11 +102,25 @@ export interface ForgotPasswordResponse {
   message: string;
   dev_code?: string;
   expires_in_minutes?: number;
+  cooldown_seconds?: number;
 }
 
 export interface VerifyResetResponse {
   reset_token: string;
   expires_in_minutes: number;
+}
+
+export interface SendOtpResponse {
+  message: string;
+  email: string;
+  expires_in_seconds: number;
+  cooldown_seconds: number;
+}
+
+export interface VerifyOtpResponse {
+  message: string;
+  token: string;
+  user: AuthUser;
 }
 
 export interface PolicyStep {

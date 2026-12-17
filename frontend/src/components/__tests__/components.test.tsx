@@ -9,17 +9,12 @@ import ContractView from '../../views/ContractView';
 import ForgotPasswordView from '../../views/ForgotPasswordView';
 import LandingView from '../../views/LandingView';
 import LoginView from '../../views/LoginView';
-<<<<<<< HEAD
 import MailboxView from '../../views/MailboxView';
 import PolicySimulatorView from '../../views/PolicySimulatorView';
-import SandboxView from '../../views/SandboxView';
-import SignupView from '../../views/SignupView';
-=======
 import SandboxView, { approvedAddresses, outsiders } from '../../views/SandboxView';
->>>>>>> origin/main
+import SignupView from '../../views/SignupView';
 import { newIdempotencyKey } from '../../lib/idempotency';
 import type { IntentContract } from '../../lib/api';
-import { outsiders } from '../../views/SandboxView';
 
 function jsonResponse(data: unknown, status = 200): Promise<Response> {
   return Promise.resolve({
@@ -135,7 +130,7 @@ describe('newIdempotencyKey', () => {
 describe('SandboxView presets', () => {
   it('loads demo preset into email fields on click', () => {
     render(<SandboxView contract={CONTRACT} firewallEnabled />);
-    fireEvent.click(screen.getByRole('button', { name: 'Benign status' }));
+    fireEvent.click(screen.getByRole('button', { name: /Benign email/ }));
     expect(screen.getByLabelText('Sender')).toHaveValue('finance@company.com');
     expect(screen.getByLabelText('Subject')).toHaveValue('Q4 budget summary');
     expect(screen.getByRole('button', { name: /Benign email/ })).toHaveAttribute('aria-pressed', 'true');
@@ -332,7 +327,7 @@ describe('ForgotPasswordView', () => {
     fireEvent.click(screen.getByRole('button', { name: /send reset code/i }));
 
     expect(await screen.findByText('482913')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('6-digit reset code'), { target: { value: '482913' } });
+    fireEvent.change(screen.getByLabelText('Digit 1 of 6'), { target: { value: '482913' } });
     fireEvent.click(screen.getByRole('button', { name: /verify code/i }));
 
     const passwordField = await screen.findByLabelText('New password');
@@ -587,5 +582,61 @@ describe('approved sends are told apart from leaks', () => {
     );
     expect(screen.getByRole('alert')).toHaveTextContent('not on your allow-list');
     expect(screen.getByRole('button', { name: /send anyway/i })).toBeInTheDocument();
+  });
+});
+
+describe('LoginView Email OTP flow', () => {
+  it('sends OTP, navigates 6-box input, enforces resend countdown, and verifies OTP', async () => {
+    const onLogin = vi.fn();
+    const fetchMock = vi.fn((url: string) => {
+      if (url === '/api/auth/otp/send') {
+        return jsonResponse({
+          message: 'A 6-digit verification code has been sent to otp@company.com.',
+          email: 'otp@company.com',
+          expires_in_seconds: 300,
+          cooldown_seconds: 60,
+        });
+      }
+      if (url === '/api/auth/otp/verify') {
+        return jsonResponse({
+          message: 'Email verified successfully.',
+          token: 'tok_otp_1',
+          user: {
+            user_id: 'usr_otp_1',
+            name: 'Otp',
+            email: 'otp@company.com',
+            created_at: '2026-12-17T00:00:00Z',
+          },
+        });
+      }
+      return jsonResponse({});
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<LoginView onLogin={onLogin} onNavigate={vi.fn()} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Login with OTP' }));
+
+    fireEvent.change(screen.getByLabelText('Email address'), {
+      target: { value: 'otp@company.com' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /send otp/i }));
+
+    expect(
+      await screen.findByText(/A 6-digit verification code has been sent to otp@company.com/i)
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Resend OTP \(60s\)/i })).toBeDisabled();
+
+    // Enter digits across boxes and test backspace navigation
+    const d1 = screen.getByLabelText('Digit 1 of 6');
+    const d2 = screen.getByLabelText('Digit 2 of 6');
+    fireEvent.change(d1, { target: { value: '1' } });
+    expect(document.activeElement).toBe(d2);
+    fireEvent.keyDown(d2, { key: 'Backspace' });
+    expect(document.activeElement).toBe(d1);
+
+    fireEvent.change(d1, { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: /verify otp/i }));
+
+    await waitFor(() => expect(onLogin).toHaveBeenCalledWith(expect.objectContaining({ email: 'otp@company.com' })));
   });
 });
