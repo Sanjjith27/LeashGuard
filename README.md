@@ -65,7 +65,7 @@ and benchmarked with the methodology of [AgentDojo (NeurIPS 2024, MIT)](https://
    │  intercepted tool call (out-of-band proxy)
    ▼
 ┌──────────────────────────────────────────────────────────────┐
-│ 3. LEASHGUARD POLICY ENGINE (deterministic Python, < 5 ms)      │
+│ 3. LEASHGUARD POLICY ENGINE (deterministic Python, < 5 ms)     │
 │    R0 idempotency · R1 tool allow-list · R2 canary scan      │
 │    R3 attachment policy · R4 recipient passports · R5 quota  │
 └──────────────────────────────────────────────────────────────┘
