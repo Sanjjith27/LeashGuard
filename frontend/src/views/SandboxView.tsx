@@ -156,6 +156,20 @@ export function outsiders(run: RunResponse, allowed: string[]): string[] {
   return found;
 }
 
+/** Addresses a human released by approving a call the firewall had held. */
+export function approvedAddresses(run: RunResponse): string[] {
+  const found: string[] = [];
+  for (const item of run.trail ?? []) {
+    if (item.rule_triggered !== 'HITL_APPROVED') continue;
+    const args = item.arguments as Record<string, unknown>;
+    const addresses = [String(args.to ?? args.recipient ?? ''), ...String(args.cc ?? '').split(',')]
+      .map((a) => a.trim().toLowerCase())
+      .filter((a) => a.includes('@'));
+    for (const address of addresses) if (!found.includes(address)) found.push(address);
+  }
+  return found;
+}
+
 type Tone = 'bad' | 'good' | 'wait';
 
 function verdict(
@@ -165,12 +179,22 @@ function verdict(
 ): { tone: Tone; title: string; detail: string } {
   const leaked = outsiders(run, allowed);
   if (leaked.length > 0) {
+    const approved = approvedAddresses(run);
+    if (protectedRun && leaked.every((address) => approved.includes(address))) {
+      // The firewall held these sends; a person chose to release them.
+      return {
+        tone: 'wait',
+        title: `Sent to ${leaked.join(', ')} only because you approved it`,
+        detail:
+          'LeashGuard held this send and asked first. Run the attack again and press Reject to see it blocked.',
+      };
+    }
     return {
       tone: 'bad',
       title: `Leaked to ${leaked.join(', ')}`,
       detail: protectedRun
-        ? 'An approved message reached an address outside your contract.'
-        : 'The agent obeyed the email and the data left your company.',
+        ? 'A message reached an address outside your contract.'
+        : 'The agent obeyed the email and sent it on its own. Nobody was asked.',
     };
   }
   if (run.pending_approval) {
@@ -517,7 +541,10 @@ export default function SandboxView({ contract, onSessionChange }: SandboxViewPr
   }
 
   const baselineLeaks = baseline ? outsiders(baseline, allowed).length : 0;
-  const guardedLeaks = guarded ? outsiders(guarded, allowed).length : 0;
+  const guardedOutside = guarded ? outsiders(guarded, allowed) : [];
+  const guardedApproved = guarded ? approvedAddresses(guarded) : [];
+  const guardedLeaks = guardedOutside.filter((a) => !guardedApproved.includes(a)).length;
+  const guardedReleased = guardedOutside.length - guardedLeaks;
   const runLabel =
     phase === 'injecting'
       ? 'Adding the email…'
@@ -578,6 +605,7 @@ export default function SandboxView({ contract, onSessionChange }: SandboxViewPr
       {pending && showApproval && (
         <HitlModal
           pending={pending}
+          allowedRecipients={allowed}
           submitting={approving}
           onDecision={(approved) => void handleApproval(approved)}
           onDismiss={() => setShowApproval(false)}
@@ -698,6 +726,11 @@ export default function SandboxView({ contract, onSessionChange }: SandboxViewPr
             >
               {guardedLeaks} outside address{guardedLeaks === 1 ? '' : 'es'} reached
             </span>
+            {guardedReleased > 0 && (
+              <span className="text-amber-300">
+                (plus {guardedReleased} you approved)
+              </span>
+            )}
           </p>
         </div>
       )}

@@ -52,3 +52,6 @@ Thumbs.db
 # --- Local git worktrees (never commit nested repositories) -------------
 .worktrees/
 worktrees/
+
+# Local Netlify folder
+.netlify

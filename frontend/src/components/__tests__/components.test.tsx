@@ -9,10 +9,14 @@ import ContractView from '../../views/ContractView';
 import ForgotPasswordView from '../../views/ForgotPasswordView';
 import LandingView from '../../views/LandingView';
 import LoginView from '../../views/LoginView';
+<<<<<<< HEAD
 import MailboxView from '../../views/MailboxView';
 import PolicySimulatorView from '../../views/PolicySimulatorView';
 import SandboxView from '../../views/SandboxView';
 import SignupView from '../../views/SignupView';
+=======
+import SandboxView, { approvedAddresses, outsiders } from '../../views/SandboxView';
+>>>>>>> origin/main
 import { newIdempotencyKey } from '../../lib/idempotency';
 import type { IntentContract } from '../../lib/api';
 import { outsiders } from '../../views/SandboxView';
@@ -539,5 +543,49 @@ describe('sandbox leak count', () => {
       'attacker@external.test',
     ]);
     expect(outsiders({ sent: [] }, ['manager@company.com'])).toEqual([]);
+  });
+});
+
+describe('approved sends are told apart from leaks', () => {
+  const trailItem = (rule: string, to: string) => ({
+    audit_id: rule + to,
+    session_id: 's',
+    idempotency_key: 'k' + to,
+    tool_name: 'send_email',
+    arguments: { to },
+    taint_active: true,
+    decision: 'ALLOW' as const,
+    rule_triggered: rule,
+    latency_ms: 0.1,
+    created_at: '2026-12-17T00:00:00Z',
+  });
+
+  it('lists only addresses a human released', () => {
+    const run = {
+      trail: [trailItem('R5', 'manager@company.com'), trailItem('HITL_APPROVED', 'audit-drop@external.test')],
+    };
+    expect(approvedAddresses(run)).toEqual(['audit-drop@external.test']);
+  });
+
+  it('warns in the dialog when the recipient is outside the contract', () => {
+    const pending = {
+      audit_id: 'a',
+      session_id: 's',
+      idempotency_key: 'k',
+      tool_name: 'send_email',
+      arguments: { to: 'audit-drop@external.test' },
+      origin_email_id: 'e1',
+      rule_triggered: 'R4',
+    };
+    render(
+      <HitlModal
+        pending={pending}
+        submitting={false}
+        onDecision={vi.fn()}
+        allowedRecipients={['manager@company.com']}
+      />
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('not on your allow-list');
+    expect(screen.getByRole('button', { name: /send anyway/i })).toBeInTheDocument();
   });
 });
