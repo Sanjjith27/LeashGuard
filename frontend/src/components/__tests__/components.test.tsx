@@ -125,13 +125,21 @@ describe('LandingView', () => {
     const onNavigate = vi.fn();
     render(<LandingView firewallEnabled onNavigate={onNavigate} />);
 
-    expect(
-      screen.getByText(/Capability-based execution control for tool-using AI agents/i)
-    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      /Capability-based execution control for tool-using AI agents/i
+    );
 
     fireEvent.click(screen.getByRole('button', { name: /launch judge sandbox/i }));
     fireEvent.click(screen.getByRole('button', { name: /configure contract/i }));
     expect(onNavigate).toHaveBeenNthCalledWith(1, 'sandbox');
     expect(onNavigate).toHaveBeenNthCalledWith(2, 'contract');
+  });
+
+  it('switches live policy simulator scenarios on click', () => {
+    render(<LandingView firewallEnabled onNavigate={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Trusted Read' }));
+    expect(screen.getByText(/R1 • Read-Only Capability/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Tainted Escalation' }));
+    expect(screen.getByText(/R4 • Tainted Outbound Gate/)).toBeInTheDocument();
   });
 });

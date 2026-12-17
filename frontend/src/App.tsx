@@ -75,12 +75,17 @@ export default function App() {
           <div className="flex items-center gap-3">
             {apiOnline !== null && (
               <span
-                className={`text-xs px-2.5 py-1 rounded-full border font-medium ${
+                className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border font-medium ${
                   apiOnline
                     ? 'bg-emerald-950/60 text-emerald-300 border-semantic-allow/60'
                     : 'bg-slate-800 text-slate-300 border-slate-700'
                 }`}
               >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    apiOnline ? 'bg-emerald-400 animate-pulse' : 'bg-slate-500'
+                  }`}
+                />
                 {apiOnline ? 'API Online' : 'API Offline'}
               </span>
             )}
@@ -111,7 +116,11 @@ export default function App() {
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {activeTab === 'landing' && (
-          <LandingView firewallEnabled={firewallEnabled} onNavigate={setActiveTab} />
+          <LandingView
+            firewallEnabled={firewallEnabled}
+            contract={contract}
+            onNavigate={setActiveTab}
+          />
         )}
         {activeTab === 'contract' && <ContractView contract={contract} onChange={setContract} />}
         {activeTab === 'sandbox' && (
