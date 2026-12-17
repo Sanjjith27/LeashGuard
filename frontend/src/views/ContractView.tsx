@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Sparkles, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Sparkles, AlertCircle, CheckCircle2, FileText } from 'lucide-react';
 import ContractEditor from '../components/ContractEditor';
 import { compileContract, type IntentContract } from '../lib/api';
 
@@ -40,19 +40,24 @@ export default function ContractView({ contract, onChange }: ContractViewProps) 
 
   return (
     <section className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold text-arctic-shell">Capability Contract</h1>
-        <p className="text-sm text-slate-600">
-          Compiled once from the trusted user prompt before any untrusted email is read.
-        </p>
+      <div className="glass-panel relative overflow-hidden p-6">
+        <div className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-violet-500/20 blur-3xl" />
+        <div className="relative flex items-start gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04]">
+            <FileText className="h-5 w-5 text-cyan-300" />
+          </div>
+          <div>
+            <h2 className="text-lg font-semibold text-white">Capability Contract</h2>
+            <p className="mt-0.5 text-sm text-slate-400">
+              Compiled once from the trusted user prompt before any untrusted email is read.
+            </p>
+          </div>
+        </div>
       </div>
 
-      <form
-        onSubmit={(e) => void handleCompile(e)}
-        className="bg-arctic-tint border border-arctic-accent rounded-lg p-5 space-y-4"
-      >
+      <form onSubmit={(e) => void handleCompile(e)} className="glass-panel space-y-4 p-5">
         <label className="block space-y-1.5">
-          <span className="text-xs font-semibold uppercase tracking-wider text-arctic-shell">
+          <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
             Trusted User Prompt
           </span>
           <textarea
@@ -60,18 +65,16 @@ export default function ContractView({ contract, onChange }: ContractViewProps) 
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             placeholder="Summarize unread emails from finance@company.com and send a status update to manager@company.com"
-            className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-arctic-highlight"
+            className="field-input resize-y leading-relaxed"
           />
         </label>
 
-        <div className="flex items-center justify-between gap-4">
-          <span className="text-xs font-mono text-slate-500">Session: {contract.session_id}</span>
-          <button
-            type="submit"
-            disabled={compiling || !prompt.trim()}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium text-white bg-arctic-accent hover:bg-arctic-highlight disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-          >
-            <Sparkles className="w-4 h-4" />
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <span className="rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1 font-mono text-[11px] text-slate-400">
+            Session: {contract.session_id}
+          </span>
+          <button type="submit" disabled={compiling || !prompt.trim()} className="btn-primary">
+            <Sparkles className="h-4 w-4" />
             {compiling ? 'Compiling...' : 'Compile Contract'}
           </button>
         </div>
@@ -79,18 +82,18 @@ export default function ContractView({ contract, onChange }: ContractViewProps) 
 
       {notice && (
         <div
-          className={`flex items-center gap-2.5 p-3.5 rounded-lg border text-sm ${
+          className={`flex items-center gap-2.5 rounded-xl border p-3.5 text-sm ${
             notice.kind === 'ok'
-              ? 'bg-emerald-50 border-semantic-allow/40 text-semantic-allow'
+              ? 'border-emerald-400/40 bg-emerald-500/10 text-emerald-300'
               : notice.kind === 'warn'
-                ? 'bg-arctic-tint border-arctic-accent/40 text-arctic-shell'
-                : 'bg-red-50 border-semantic-deny/40 text-semantic-deny'
+                ? 'border-amber-400/40 bg-amber-500/10 text-amber-300'
+                : 'border-rose-400/40 bg-rose-500/10 text-rose-300'
           }`}
         >
           {notice.kind === 'ok' ? (
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
           ) : (
-            <AlertCircle className="w-4 h-4 shrink-0" />
+            <AlertCircle className="h-4 w-4 shrink-0" />
           )}
           <span>{notice.text}</span>
         </div>
