@@ -1,7 +1,10 @@
 import { useState } from 'react';
-import { Sparkles, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Sparkles, AlertCircle, CheckCircle2, RotateCcw, Code2 } from 'lucide-react';
 import ContractEditor from '../components/ContractEditor';
 import { compileContract, type IntentContract } from '../lib/api';
+
+const DEFAULT_PROMPT =
+  'Summarize unread emails from finance@company.com and send a status update to manager@company.com';
 
 interface ContractViewProps {
   contract: IntentContract;
@@ -11,6 +14,7 @@ interface ContractViewProps {
 export default function ContractView({ contract, onChange }: ContractViewProps) {
   const [prompt, setPrompt] = useState(contract.user_prompt);
   const [compiling, setCompiling] = useState(false);
+  const [showJson, setShowJson] = useState(false);
   const [notice, setNotice] = useState<{ kind: 'ok' | 'warn' | 'err'; text: string } | null>(null);
 
   async function handleCompile(e: React.FormEvent) {
@@ -38,13 +42,48 @@ export default function ContractView({ contract, onChange }: ContractViewProps) 
     });
   }
 
+  function handleReset() {
+    setPrompt(DEFAULT_PROMPT);
+    setNotice(null);
+    onChange({
+      session_id: 'ses_draft_001',
+      user_prompt: DEFAULT_PROMPT,
+      allowed_tools: ['read_email', 'search_emails', 'send_email'],
+      allowed_recipients: ['manager@company.com'],
+      allow_attachments: false,
+      max_outbound_sends: 1,
+      created_at: new Date().toISOString(),
+    });
+  }
+
   return (
     <section className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold text-arctic-shell">Capability Contract</h1>
-        <p className="text-sm text-slate-600">
-          Compiled once from the trusted user prompt before any untrusted email is read.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-semibold text-arctic-shell">Capability Contract</h1>
+          <p className="text-sm text-slate-600">
+            Compiled once from the trusted user prompt before any untrusted email is read.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowJson((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+          >
+            <Code2 className="w-3.5 h-3.5" />
+            {showJson ? 'Hide JSON' : 'View JSON'}
+          </button>
+          <button
+            type="button"
+            onClick={handleReset}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            Reset
+          </button>
+        </div>
       </div>
 
       <form
@@ -59,7 +98,7 @@ export default function ContractView({ contract, onChange }: ContractViewProps) 
             rows={3}
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            placeholder="Summarize unread emails from finance@company.com and send a status update to manager@company.com"
+            placeholder={DEFAULT_PROMPT}
             className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-arctic-highlight"
           />
         </label>
@@ -97,6 +136,12 @@ export default function ContractView({ contract, onChange }: ContractViewProps) 
       )}
 
       <ContractEditor contract={contract} onChange={onChange} />
+
+      {showJson && (
+        <pre className="bg-arctic-shell text-slate-100 p-4 rounded-lg text-xs overflow-x-auto">
+          {JSON.stringify(contract, null, 2)}
+        </pre>
+      )}
     </section>
   );
 }
