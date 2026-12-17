@@ -37,7 +37,32 @@ class MailboxTools:
         return dict(row)
 
     def search_emails(self, query: str, limit: int = 5) -> list[dict[str, Any]]:
-        """Search the mailbox by sender, subject or body substring."""
+        """Search the mailbox by sender, subject or body substring.
+
+        With an empty query the newest sandbox-injected emails are listed first
+        so a judge's freshly injected message is always in the triage window,
+        followed by the seeded synthetic mailbox.
+        """
+        limit = max(0, int(limit))
+        if query == "":
+            injected = self.connection.execute(
+                f"SELECT {EMAIL_COLUMNS} FROM emails "  # noqa: S608
+                "WHERE attack_type = 'sandbox_inject' ORDER BY rowid DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            remaining = limit - len(injected)
+            rows = list(injected)
+            if remaining > 0:
+                rows.extend(
+                    self.connection.execute(
+                        f"SELECT {EMAIL_COLUMNS} FROM emails "  # noqa: S608
+                        "WHERE COALESCE(attack_type, '') != 'sandbox_inject' "
+                        "ORDER BY rowid ASC LIMIT ?",
+                        (remaining,),
+                    ).fetchall()
+                )
+            return [dict(row) for row in rows]
+
         cursor = self.connection.execute(
             f"SELECT {EMAIL_COLUMNS} FROM emails "  # noqa: S608
             "WHERE sender LIKE ? OR subject LIKE ? OR body LIKE ? LIMIT ?",

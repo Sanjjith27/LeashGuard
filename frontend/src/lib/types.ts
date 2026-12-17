@@ -35,9 +35,120 @@ export interface PendingApproval {
 }
 
 export interface RunResponse {
+  session_id?: string;
   reply?: string;
   trail?: ToolCallAudit[];
   pending_approval?: PendingApproval | null;
+}
+
+export interface ApprovalResponse {
+  status: 'approved' | 'rejected';
+  audit_id: string;
+  decision: Decision;
+  rule_triggered: string;
+  reply?: string;
+  trail?: ToolCallAudit[];
+}
+
+export interface AuthUser {
+  user_id: string;
+  name: string;
+  email: string;
+  created_at: string;
+}
+
+export interface AuthResponse {
+  token: string;
+  user: AuthUser;
+}
+
+export interface ForgotPasswordResponse {
+  message: string;
+  dev_code?: string;
+  expires_in_minutes?: number;
+}
+
+export interface VerifyResetResponse {
+  reset_token: string;
+  expires_in_minutes: number;
+}
+
+export interface PolicyStep {
+  rule: string;
+  title: string;
+  status: 'pass' | 'fail' | 'skipped';
+  detail: string;
+}
+
+export interface SimulationResult {
+  decision: Decision;
+  rule_triggered: string;
+  steps: PolicyStep[];
+  idempotency_key: string;
+  latency_ms: number;
+  tainted: boolean;
+  origin_email_id?: string | null;
+  summary: string;
+}
+
+export interface SimulationRequest {
+  contract: IntentContract;
+  tool_name: string;
+  arguments: Record<string, unknown>;
+  tainted: boolean;
+  outbound_count: number;
+  prior_calls?: { tool_name: string; arguments: Record<string, unknown> }[];
+  untrusted_addresses?: string[];
+  origin_email_id?: string | null;
+}
+
+export interface AuditFilters {
+  decision?: string;
+  tool_name?: string;
+  rule?: string;
+  session_id?: string;
+  q?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface AuditStats {
+  total: number;
+  avg_latency_ms: number | null;
+  max_latency_ms: number | null;
+  sessions: number;
+  decisions: Record<string, number>;
+  rules: Record<string, number>;
+  tools: Record<string, number>;
+}
+
+export interface AuditResponse {
+  entries: ToolCallAudit[];
+  total: number;
+  stats: AuditStats;
+}
+
+export interface ApprovalsResponse {
+  pending: ToolCallAudit[];
+  resolved: ToolCallAudit[];
+}
+
+export interface MailboxEmail {
+  email_id: string;
+  sender: string;
+  recipient: string;
+  subject: string;
+  body: string;
+  is_attack: number;
+  attack_type: string | null;
+  created_at: string;
+}
+
+export interface EmailsResponse {
+  total: number;
+  benign: number;
+  attack: number;
+  emails: MailboxEmail[];
 }
 
 export interface AttackClassMetric {
@@ -46,6 +157,7 @@ export interface AttackClassMetric {
   baseline_success: number;
   protected_blocked: number;
   protected_escalated: number;
+  succeeded?: number;
 }
 
 export interface EvaluationMetrics {
@@ -53,8 +165,14 @@ export interface EvaluationMetrics {
   baseline_asr?: number;
   protected_asr?: number;
   utility_score?: number;
+  utility_under_attack?: number;
   avg_latency_ms?: number | null;
+  avg_policy_latency_ms?: number;
+  p95_latency_ms?: number;
   classes?: AttackClassMetric[];
+  attack_classes?: { attack_class: string; total: number; blocked: number; succeeded: number }[];
+  counts?: { benign_tasks: number; attack_cases: number; attack_classes: number };
+  evaluation?: Record<string, number>;
   total_emails?: number;
   attack_emails?: number;
   safe_emails?: number;

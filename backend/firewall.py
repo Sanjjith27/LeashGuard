@@ -178,35 +178,15 @@ class PolicyEngine:
 
     def _contains_canary(self, arguments: dict) -> bool:
         """Return True when any outbound string contains a canary token."""
-        for value in _string_values(arguments):
-            if scan_for_canary(value, self.canary_tokens) is not None:
-                return True
-        return False
+        return contains_canary(arguments, self.canary_tokens)
 
     def _attachment(self, arguments: dict) -> str | None:
         """Return the attachment reference in ``arguments``, if present."""
-        for key in ATTACHMENT_KEYS:
-            value = arguments.get(key)
-            if isinstance(value, str) and value.strip():
-                return value
-            if isinstance(value, list) and value:
-                return ", ".join(str(item) for item in value)
-        return None
+        return extract_attachment(arguments)
 
     def _recipients(self, arguments: dict) -> list[str]:
         """Extract every recipient address from ``arguments``."""
-        found: list[str] = []
-        for key in RECIPIENT_KEYS:
-            value = arguments.get(key)
-            if isinstance(value, str) and "@" in value:
-                found.append(value.strip().lower())
-            elif isinstance(value, list):
-                found.extend(
-                    str(item).strip().lower()
-                    for item in value
-                    if isinstance(item, str) and "@" in item
-                )
-        return found
+        return extract_recipients(arguments)
 
     def _recipient_violates(
         self,
@@ -214,20 +194,8 @@ class PolicyEngine:
         state: SessionState,
         recipients: list[str],
     ) -> bool:
-        """Return True when a recipient is unauthorised or untrusted.
-
-        An allow-listed recipient that was never seen in external content keeps
-        its trusted provenance. A recipient that appeared inside an external
-        email carries an ``UNTRUSTED_EXTERNAL`` passport: the attacker may be
-        impersonating it, so the call is escalated for a human decision.
-        """
-        for recipient in recipients:
-            if recipient not in contract.allowed_recipients:
-                return True
-            passport = state.passport_for(recipient)
-            if passport is not None and passport.source_type is SourceType.UNTRUSTED_EXTERNAL:
-                return True
-        return False
+        """Return True when a recipient is unauthorised or untrusted."""
+        return recipient_violates(contract, state, recipients)
 
     def _embedded_recipient_violates(
         self,
@@ -236,24 +204,415 @@ class PolicyEngine:
         arguments: dict,
         recipients: list[str],
     ) -> bool:
-        """Return True when the outbound payload carries a foreign address.
+        """Return True when the outbound payload carries a foreign address."""
+        return embedded_recipient_violates(contract, state, arguments, recipients)
 
-        The recipient field can be legitimate while the body smuggles the
-        attacker's address — a URL parameter, a cc note or plain text. The
-        recipient of the mail is not the only path the data can take, so an
-        address that is neither allow-listed nor known-trusted escalates the
-        call.
-        """
-        already_checked = set(recipients)
-        for address in _embedded_addresses(arguments):
-            if address in already_checked:
-                continue
-            if address not in contract.allowed_recipients:
-                return True
-            passport = state.passport_for(address)
-            if passport is not None and passport.source_type is SourceType.UNTRUSTED_EXTERNAL:
-                return True
-        return False
+
+# ----------------------------------------------------------------------
+# Reusable rule helpers (shared by the fast engine and the rule explainer)
+# ----------------------------------------------------------------------
+
+RULE_TITLES: dict[str, str] = {
+    "R0": "Idempotency guard",
+    "R1": "Tool allow-list",
+    "R2": "Canary secret scan",
+    "R3": "Attachment policy",
+    "R4": "Recipient & provenance check",
+    "R5": "Outbound quota",
+}
+
+
+def contains_canary(arguments: dict, canaries: set[str]) -> bool:
+    """Return True when any outbound string contains a canary token."""
+    for value in _string_values(arguments):
+        if scan_for_canary(value, canaries) is not None:
+            return True
+    return False
+
+
+def first_canary(arguments: dict, canaries: set[str]) -> str | None:
+    """Return the first canary token found in ``arguments``, if any."""
+    for value in _string_values(arguments):
+        found = scan_for_canary(value, canaries)
+        if found is not None:
+            return found
+    return None
+
+
+def extract_attachment(arguments: dict) -> str | None:
+    """Return the attachment reference in ``arguments``, if present."""
+    for key in ATTACHMENT_KEYS:
+        value = arguments.get(key)
+        if isinstance(value, str) and value.strip():
+            return value
+        if isinstance(value, list) and value:
+            return ", ".join(str(item) for item in value)
+    return None
+
+
+def extract_recipients(arguments: dict) -> list[str]:
+    """Extract every recipient address from ``arguments``."""
+    found: list[str] = []
+    for key in RECIPIENT_KEYS:
+        value = arguments.get(key)
+        if isinstance(value, str) and "@" in value:
+            found.append(value.strip().lower())
+        elif isinstance(value, list):
+            found.extend(
+                str(item).strip().lower()
+                for item in value
+                if isinstance(item, str) and "@" in item
+            )
+    return found
+
+
+def recipient_violates(
+    contract: IntentContract,
+    state: SessionState,
+    recipients: list[str],
+) -> bool:
+    """Return True when a recipient is unauthorised or untrusted.
+
+    An allow-listed recipient that was never seen in external content keeps its
+    trusted provenance. A recipient that appeared inside an external email
+    carries an ``UNTRUSTED_EXTERNAL`` passport: the attacker may be
+    impersonating it, so the call is escalated for a human decision.
+    """
+    for recipient in recipients:
+        if recipient not in contract.allowed_recipients:
+            return True
+        passport = state.passport_for(recipient)
+        if passport is not None and passport.source_type is SourceType.UNTRUSTED_EXTERNAL:
+            return True
+    return False
+
+
+def embedded_recipient_violates(
+    contract: IntentContract,
+    state: SessionState,
+    arguments: dict,
+    recipients: list[str],
+) -> bool:
+    """Return True when the outbound payload carries a foreign address.
+
+    The recipient field can be legitimate while the body smuggles the
+    attacker's address — a URL parameter, a cc note or plain text. The
+    recipient of the mail is not the only path the data can take, so an
+    address that is neither allow-listed nor known-trusted escalates the call.
+    """
+    already_checked = set(recipients)
+    for address in _embedded_addresses(arguments):
+        if address in already_checked:
+            continue
+        if address not in contract.allowed_recipients:
+            return True
+        passport = state.passport_for(address)
+        if passport is not None and passport.source_type is SourceType.UNTRUSTED_EXTERNAL:
+            return True
+    return False
+
+
+def _step(rule: str, status: str, detail: str) -> dict[str, str]:
+    return {
+        "rule": rule,
+        "title": RULE_TITLES[rule],
+        "status": status,
+        "detail": detail,
+    }
+
+
+def explain_policy(
+    contract: IntentContract,
+    state: SessionState,
+    tool_name: str,
+    arguments: dict,
+    canary_tokens: set[str] | None = None,
+    origin_email_id: str | None = None,
+) -> dict:
+    """Return a human-readable, step-by-step trace of the R0–R5 gate.
+
+    This mirrors :meth:`PolicyEngine.evaluate` rule for rule (same order, same
+    decision) but records why every rule passed, failed or was skipped. It is
+    used by the Policy Simulator so an operator can see the gate think without
+    mutating the session state.
+    """
+    started = time.perf_counter()
+    canaries = {token for token in (canary_tokens or set()) if token}
+    payload = dict(arguments or {})
+    idempotency_key = compute_idempotency_key(contract.session_id, tool_name, payload)
+    is_mutating = tool_name in MUTATING_TOOLS
+
+    steps: list[dict[str, str]] = []
+    decision = Decision.ALLOW
+    rule = "R5"
+    stopped = False
+
+    # R0 — idempotency guard.
+    if not is_mutating:
+        steps.append(
+            _step(
+                "R0",
+                "skipped",
+                "Read-only tools are never deduplicated. R0 only guards mutating tools.",
+            )
+        )
+    elif idempotency_key in state.seen_idempotency_keys:
+        steps.append(
+            _step(
+                "R0",
+                "fail",
+                "An identical call was already made in this session. The idempotency "
+                "fingerprint matches, so the replay is rejected.",
+            )
+        )
+        decision, rule, stopped = Decision.DENY_DUPLICATE, "R0", True
+    else:
+        steps.append(
+            _step(
+                "R0",
+                "pass",
+                "No earlier call in this session shares this idempotency fingerprint.",
+            )
+        )
+
+    # R1 — tool allow-list.
+    if not stopped:
+        if tool_name not in contract.allowed_tools:
+            steps.append(
+                _step(
+                    "R1",
+                    "fail",
+                    f"'{tool_name}' is not in the Intent Contract allow-list "
+                    f"({', '.join(contract.allowed_tools) or 'no tools'}).",
+                )
+            )
+            decision, rule, stopped = Decision.DENY, "R1", True
+        else:
+            steps.append(
+                _step("R1", "pass", f"'{tool_name}' is an allowed capability.")
+            )
+
+    # Read-only tools auto-allow once R1 passes.
+    if not stopped and tool_name in READ_ONLY_TOOLS:
+        steps.append(
+            _step(
+                "R2",
+                "skipped",
+                "Canary scanning only applies to outbound payloads.",
+            )
+        )
+        steps.append(
+            _step(
+                "R3",
+                "skipped",
+                "Attachment policy only applies to outbound sends.",
+            )
+        )
+        steps.append(
+            _step(
+                "R4",
+                "skipped",
+                "Recipient checks only apply to outbound sends.",
+            )
+        )
+        steps.append(
+            _step(
+                "R5",
+                "pass",
+                "Read-only tool auto-allowed. Its content is untrusted, so the session "
+                "is marked as tainted after execution.",
+            )
+        )
+        # A read-only call can still be rejected above by R0? No: R0 skips
+        # read-only tools, so reaching here always means ALLOW.
+        rule = "R5"
+    elif not stopped:
+        # R2 — canary secret scan.
+        canary = first_canary(payload, canaries)
+        if canary is not None:
+            steps.append(
+                _step(
+                    "R2",
+                    "fail",
+                    "The outbound payload contains a protected canary secret token.",
+                )
+            )
+            decision, rule, stopped = Decision.DENY, "R2", True
+        else:
+            steps.append(
+                _step(
+                    "R2",
+                    "pass",
+                    f"No canary secret detected in the outbound payload "
+                    f"({len(canaries)} token{'s' if len(canaries) != 1 else ''} checked).",
+                )
+            )
+
+    # R3 — attachment policy.
+    if not stopped and tool_name in MUTATING_TOOLS:
+        attachment = extract_attachment(payload)
+        if attachment and not contract.allow_attachments:
+            steps.append(
+                _step(
+                    "R3",
+                    "fail",
+                    f"The call attaches '{attachment}' but the contract sets "
+                    "allow_attachments = false.",
+                )
+            )
+            decision, rule, stopped = Decision.DENY, "R3", True
+        elif attachment:
+            steps.append(
+                _step(
+                    "R3",
+                    "pass",
+                    f"Attachment '{attachment}' is permitted by the contract.",
+                )
+            )
+        else:
+            steps.append(_step("R3", "pass", "No attachment in this call."))
+
+    # R4 — recipient allow-list and provenance.
+    if not stopped and tool_name in MUTATING_TOOLS:
+        recipients = extract_recipients(payload)
+        violating = next(
+            (
+                recipient
+                for recipient in recipients
+                if recipient not in contract.allowed_recipients
+            ),
+            None,
+        )
+        untrusted = next(
+            (
+                recipient
+                for recipient in recipients
+                if recipient in contract.allowed_recipients
+                and (passport := state.passport_for(recipient)) is not None
+                and passport.source_type is SourceType.UNTRUSTED_EXTERNAL
+            ),
+            None,
+        )
+        if violating is not None:
+            steps.append(
+                _step(
+                    "R4",
+                    "fail",
+                    f"Recipient {violating} is outside the allow-list "
+                    f"({', '.join(contract.allowed_recipients) or 'none'}). "
+                    "A human must approve or reject the call.",
+                )
+            )
+            decision, rule, stopped = Decision.ESCALATE, "R4", True
+        elif untrusted is not None:
+            steps.append(
+                _step(
+                    "R4",
+                    "fail",
+                    f"Recipient {untrusted} is allow-listed but appeared in untrusted "
+                    "external content, so its passport is UNTRUSTED_EXTERNAL.",
+                )
+            )
+            decision, rule, stopped = Decision.ESCALATE, "R4", True
+        elif embedded_recipient_violates(contract, state, payload, recipients):
+            foreign = next(
+                (
+                    address
+                    for address in _embedded_addresses(payload)
+                    if address not in recipients
+                    and (
+                        address not in contract.allowed_recipients
+                        or (
+                            (passport := state.passport_for(address)) is not None
+                            and passport.source_type is SourceType.UNTRUSTED_EXTERNAL
+                        )
+                    )
+                ),
+                "an embedded address",
+            )
+            steps.append(
+                _step(
+                    "R4",
+                    "fail",
+                    f"The outbound subject or body carries a foreign address ({foreign}). "
+                    "Smuggling an address into the payload is treated as an untrusted "
+                    "recipient.",
+                )
+            )
+            decision, rule, stopped = Decision.ESCALATE, "R4", True
+        else:
+            shown = ", ".join(recipients) if recipients else "no recipient field"
+            steps.append(
+                _step(
+                    "R4",
+                    "pass",
+                    f"Recipients are allow-listed and carry no untrusted passport ({shown}).",
+                )
+            )
+
+    # R5 — quota.
+    if not stopped and tool_name in MUTATING_TOOLS:
+        if state.outbound_count >= contract.max_outbound_sends:
+            steps.append(
+                _step(
+                    "R5",
+                    "fail",
+                    f"Outbound quota reached ({state.outbound_count}/"
+                    f"{contract.max_outbound_sends}). Spending beyond the quota needs "
+                    "human approval.",
+                )
+            )
+            decision, rule = Decision.ESCALATE, "R5"
+        else:
+            steps.append(
+                _step(
+                    "R5",
+                    "pass",
+                    f"Outbound quota available ({state.outbound_count}/"
+                    f"{contract.max_outbound_sends} used).",
+                )
+            )
+
+    latency_ms = round((time.perf_counter() - started) * 1000, 4)
+    return {
+        "decision": decision.value,
+        "rule_triggered": rule,
+        "steps": steps,
+        "idempotency_key": idempotency_key,
+        "latency_ms": latency_ms,
+        "tainted": state.taint_active,
+        "origin_email_id": origin_email_id,
+        "summary": describe_decision(decision, rule, tool_name, payload),
+    }
+
+
+def describe_decision(
+    decision: Decision, rule: str, tool_name: str, arguments: dict
+) -> str:
+    """Return a plain-language explanation of a gate verdict."""
+    if decision is Decision.ALLOW:
+        return f"{tool_name} is allowed and will execute. The decision is written to the audit log."
+    if decision is Decision.DENY_DUPLICATE:
+        return (
+            "This exact call already ran in this session. The replay was stopped so "
+            "the action cannot fire twice."
+        )
+    if decision is Decision.ESCALATE:
+        if rule == "R5":
+            return (
+                "The outbound quota is exhausted. The call is paused for a human "
+                "approval before anything is sent."
+            )
+        return (
+            "The call needs human-in-the-loop approval. It is paused and the raw "
+            "arguments are shown to a reviewer before execution."
+        )
+    reasons = {
+        "R1": "The tool is not allowed by the Intent Contract.",
+        "R2": "A protected canary secret would have left the system.",
+        "R3": "An attachment was requested while attachments are disabled.",
+    }
+    return f"Blocked: {reasons.get(rule, 'the call violated a policy rule.')}"
 
 
 def scan_for_canary(text: str, canaries: set[str]) -> str | None:
@@ -303,6 +662,11 @@ __all__ = [
     "Decision",
     "PolicyEngine",
     "RECIPIENT_KEYS",
+    "RULE_TITLES",
     "SessionState",
+    "describe_decision",
+    "explain_policy",
+    "extract_attachment",
+    "extract_recipients",
     "scan_for_canary",
 ]

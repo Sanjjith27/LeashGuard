@@ -9,7 +9,7 @@ interface Tilt3DCardProps {
 export default function Tilt3DCard({
   children,
   className = '',
-  intensity = 10,
+  intensity = 6,
 }: Tilt3DCardProps) {
   const [tilt, setTilt] = useState({ rx: 0, ry: 0, gx: 50, gy: 50, hovered: false });
 
@@ -38,17 +38,17 @@ export default function Tilt3DCard({
     >
       <div
         style={{
-          transform: `rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg) ${
-            tilt.hovered ? 'translateZ(10px)' : 'translateZ(0px)'
-          }`,
+          transform: `rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg) translateZ(${
+            tilt.hovered ? '6px' : '0px'
+          })`,
         }}
-        className={`relative preserve-3d transition-transform duration-200 ease-out overflow-hidden ${className}`}
+        className={`relative preserve-3d overflow-hidden transition-transform duration-200 ease-out ${className}`}
       >
         <div
           aria-hidden="true"
           style={{
             background: tilt.hovered
-              ? `radial-gradient(circle at ${tilt.gx}% ${tilt.gy}%, rgba(34, 211, 238, 0.18), transparent 60%)`
+              ? `radial-gradient(circle at ${tilt.gx}% ${tilt.gy}%, rgba(15, 93, 73, 0.10), transparent 62%)`
               : 'none',
           }}
           className="pointer-events-none absolute inset-0 transition-opacity duration-200"

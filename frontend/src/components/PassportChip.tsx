@@ -10,8 +10,8 @@ export default function PassportChip({ tainted, originEmailId }: PassportChipPro
     <span
       className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-medium ${
         tainted
-          ? 'border-amber-400/40 bg-amber-500/10 text-amber-300'
-          : 'border-emerald-400/40 bg-emerald-500/10 text-emerald-300'
+          ? 'border-warn/25 bg-warn-soft text-warn'
+          : 'border-allow/25 bg-allow-soft text-allow'
       }`}
     >
       {tainted ? <ShieldAlert className="h-3 w-3" /> : <ShieldCheck className="h-3 w-3" />}
