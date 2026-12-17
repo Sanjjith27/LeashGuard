@@ -200,17 +200,17 @@ judge. All fixtures are synthetic — addresses use reserved `.test` domains onl
 
 | Maintainer | GitHub | Contact | Ownership |
 | --- | --- | --- | --- |
-| Project owner / policy engine | [@Sanjjith27](https://github.com/Sanjjith27) | sanjjith12@gmail.com | `backend/schemas.py`, `backend/firewall.py`, `backend/audit.py` |
+| Project owner (PR review, merges & checks) | [@Sanjjith27](https://github.com/Sanjjith27) | sanjjith12@gmail.com | `main` / `dev` merges, PR review, final checks |
 
-Additional roles in the five-member plan (see [CONTRIBUTING.md](CONTRIBUTING.md)) are open and will
-be listed here as contributors join:
+Team roles in the five-member plan (see [CONTRIBUTING.md](CONTRIBUTING.md)):
 
-| Role | Ownership |
-| --- | --- |
-| Agent Runtime & API | `backend/agent.py`, `backend/tools.py`, `backend/main.py` |
-| Red Team & Evaluation | `data/seed_data.py`, `eval/run_eval.py`, `eval/attacks.json` |
-| Frontend & Attack Trail | `frontend/src/*`, Tailwind theme |
-| DevOps, QA & Pitch | `docker-compose.yml`, docs, deployment, demo video |
+| # | Role | Assignee | Ownership |
+| --- | --- | --- | --- |
+| 1 | Lead Architect & Policy Engine | Rohith | `backend/schemas.py`, `backend/firewall.py`, `backend/audit.py` |
+| 2 | Agent Runtime & API | Mano | `backend/agent.py`, `backend/tools.py`, `backend/main.py` |
+| 3 | Red Team & Evaluation | Sukumar | `data/seed_data.py`, `eval/run_eval.py`, `eval/attacks.json` |
+| 4 | Frontend & Attack Trail | Sanjjith ([@Sanjjith27](https://github.com/Sanjjith27)) | `frontend/src/*`, Tailwind theme |
+| 5 | DevOps, QA & Pitch | Vijayan | `docker-compose.yml`, docs, deployment, demo video |
 
 ## Attribution
 

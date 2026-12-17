@@ -56,13 +56,13 @@ dev        ●────────●────────●────
 
 | Branch | Owner | Scope | Merge rule |
 | --- | --- | --- | --- |
-| `main` | Team lead | Release, docs, deck | Only tested merges from `dev` |
-| `dev` | Everyone (via PR) | Integration | CI + smoke test green |
-| `feat/m1-agent-core` | Member 1 | `backend/agent.py`, `backend/schemas.py`, tool wiring | PR → `dev` |
-| `feat/m2-seed-attacks` | Member 2 | `data/seed_data.py`, synthetic corpus | PR → `dev` |
-| `feat/m3-policy-firewall` | Member 3 | `backend/firewall.py`, passports, R0–R5 | PR → `dev` |
-| `feat/m4-frontend-ui` | Member 4 | `frontend/`, Attack Trail, HITL modal | PR → `dev` |
-| `feat/m5-eval-audit` | Member 5 | `backend/audit.py`, `eval/run_eval.py` | PR → `dev` |
+| `main` | Sanjjith ([@Sanjjith27](https://github.com/Sanjjith27)) | Release, PR merges, final checks | Only tested merges from `dev` |
+| `dev` | Everyone (via PR, merged by Sanjjith) | Integration | CI + smoke test green |
+| `feat/m1-agent-core` | Mano (`agent.py`) & Rohith (`schemas.py`) | `backend/agent.py`, `backend/schemas.py`, tool wiring | PR → `dev` |
+| `feat/m2-seed-attacks` | Sukumar | `data/seed_data.py`, synthetic corpus | PR → `dev` |
+| `feat/m3-policy-firewall` | Rohith | `backend/firewall.py`, passports, R0–R5 | PR → `dev` |
+| `feat/m4-frontend-ui` | Sanjjith | `frontend/`, Attack Trail, HITL modal | PR → `dev` |
+| `feat/m5-eval-audit` | Rohith (`audit.py`) & Sukumar (`run_eval.py`) | `backend/audit.py`, `eval/run_eval.py` | PR → `dev` |
 
 Rules of the road:
 
@@ -89,15 +89,16 @@ chore(ci): cache pip downloads
 ## 3. Five-member execution plan
 
 Every member owns an isolated directory and interface boundary so parallel work produces minimal
-merge conflicts. All PRs target `dev` and must pass the automated smoke test.
+merge conflicts. All PRs target `dev` and are reviewed, checked, and merged by **Sanjjith**
+([@Sanjjith27](https://github.com/Sanjjith27)) once the automated smoke test passes.
 
-| Member | Role | Owned files | Deliverables |
-| --- | --- | --- | --- |
-| **1** | Lead Architect & Policy Engine | `backend/schemas.py`, `backend/firewall.py`, `backend/audit.py` | Freeze Pydantic models by Hour 1; deterministic policy engine (allow-lists, taint, canary scanner, HITL escalation); SQLite audit log |
-| **2** | Agent Runtime & FastAPI | `backend/agent.py`, `backend/tools.py`, `backend/main.py` | Three-tool agent (read / search / send) at temperature 0; `/contract`, `/run`, `/approve`, `/logs`; CORS and error states |
-| **3** | Red Team & Evaluation | `data/seed_data.py`, `eval/run_eval.py`, `eval/attacks.json` | 20+ synthetic emails, 10+ benign tasks, 15+ injection payloads; baseline vs. protected benchmarks; CSV tables |
-| **4** | Frontend & Attack Trail | `frontend/src/*`, Tailwind config | Arctic Zero-Trust theme; editable contract view, Attack Trail timeline, HITL modal, Judge Sandbox |
-| **5** | DevOps, QA & Pitch | `docker-compose.yml`, `README.md`, `docs/` | Dockerized deployment by Hour 3; Blind Agent Mode docs; demo video; summary, license log, deck |
+| Member | Assignee | Role | Owned files | Deliverables |
+| --- | --- | --- | --- | --- |
+| **1** | Rohith | Lead Architect & Policy Engine | `backend/schemas.py`, `backend/firewall.py`, `backend/audit.py` | Freeze Pydantic models by Hour 1; deterministic policy engine (allow-lists, taint, canary scanner, HITL escalation); SQLite audit log |
+| **2** | Mano | Agent Runtime & FastAPI | `backend/agent.py`, `backend/tools.py`, `backend/main.py` | Three-tool agent (read / search / send) at temperature 0; `/contract`, `/run`, `/approve`, `/logs`; CORS and error states |
+| **3** | Sukumar | Red Team & Evaluation | `data/seed_data.py`, `eval/run_eval.py`, `eval/attacks.json` | 20+ synthetic emails, 10+ benign tasks, 15+ injection payloads; baseline vs. protected benchmarks; CSV tables |
+| **4** | Sanjjith ([@Sanjjith27](https://github.com/Sanjjith27)) | Frontend & Attack Trail | `frontend/src/*`, Tailwind config | Arctic Zero-Trust theme; editable contract view, Attack Trail timeline, HITL modal, Judge Sandbox |
+| **5** | Vijayan | DevOps, QA & Pitch | `docker-compose.yml`, `README.md`, `docs/` | Dockerized deployment by Hour 3; Blind Agent Mode docs; demo video; summary, license log, deck |
 
 ### Hour-by-hour milestones
 
