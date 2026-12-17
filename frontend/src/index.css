@@ -1,0 +1,13 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --arctic-shell: #0F172A;
+  --arctic-accent: #0E7490;
+  --arctic-highlight: #0891B2;
+  --arctic-tint: #F0F9FF;
+  --semantic-allow: #047857;
+  --semantic-escalate: #B45309;
+  --semantic-deny: #B91C1C;
+}
