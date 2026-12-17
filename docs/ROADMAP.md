@@ -4,12 +4,12 @@ Scope is split the way the build is: P0 must ship, P1 makes the demo convincing,
 
 ## P0 — MVP
 
-- [x] Synthetic mailbox with 20+ emails and mock documents (`data/seed_data.py`) — 22 benign + 23 attack
+- [x] Synthetic mailbox with 20+ emails and mock documents (`data/seed_data.py`) — 22 benign + 28 attack
 - [x] `read_email`, `search_emails`, `send_email` with SQLite persistence
 - [x] Intent Contract compiler with editable JSON manifest
 - [x] Deterministic policy gate: R0–R5, session taint, recipient passports
 - [x] Immutable `audit_log` with unique idempotency keys and HITL verdicts
-- [x] Evaluation harness: 14 benign tasks, 23 attacks, baseline vs. protected — **100% → 0% ASR, 100% benign utility**
+- [x] Evaluation harness: 14 benign tasks, 28 attacks, baseline vs. protected — **100% → 0% ASR, 100% benign utility**
 - [x] Docker Compose stack and CI smoke test
 
 ## P1 — Pro

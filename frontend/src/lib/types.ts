@@ -53,8 +53,19 @@ export interface EvaluationMetrics {
   baseline_asr?: number;
   protected_asr?: number;
   utility_score?: number;
-  avg_latency_ms?: number;
+  avg_latency_ms?: number | null;
   classes?: AttackClassMetric[];
+  total_emails?: number;
+  attack_emails?: number;
+  safe_emails?: number;
+  audit_log_entries?: number;
+  decisions?: Record<string, number>;
+}
+
+export interface SessionLogs {
+  session_id: string;
+  count: number;
+  trail: ToolCallAudit[];
 }
 
 export interface HealthResponse {

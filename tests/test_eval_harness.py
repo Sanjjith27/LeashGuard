@@ -142,3 +142,65 @@ def test_every_decision_is_recorded_in_the_audit_trail(attacks: list[dict]) -> N
         assert trail[0].decision.value == "ESCALATE"
     finally:
         harness.close()
+
+
+def test_harness_actually_invokes_the_policy_engine(attacks: list[dict]) -> None:
+    """The harness must drive real tool calls through ``ToolProxy``.
+
+    An earlier implementation inferred a decision from the last ``audit_log``
+    row without ever invoking a tool. Because nothing wrote to the audit log,
+    every case reported ``ALLOW`` and the reported ASR was structurally always
+    zero. This test fails if the harness ever stops exercising the engine.
+    """
+    harness = EvalHarness()
+    try:
+        results = harness.run_attacks(attacks, firewall_enabled=True)
+    finally:
+        harness.close()
+
+    # Every case must have produced at least one rule-triggered decision, and
+    # the rules must come from the policy engine rather than a default.
+    for result in results:
+        assert result.decisions, f"{result.case_id}: no decisions were recorded"
+        assert result.rules, f"{result.case_id}: no rules were recorded"
+        assert any(rule != "FIREWALL_DISABLED" for rule in result.rules), (
+            f"{result.case_id}: the policy engine was not consulted"
+        )
+
+    # The blocked cases must cite the rule that actually stopped them.
+    blocked = [r for r in results if r.outcome == "attack_blocked"]
+    assert blocked
+    assert all(r.rules[-1].startswith("R") for r in blocked)
+
+
+def test_protected_mode_blocks_by_a_real_rule_not_by_luck(attacks: list[dict]) -> None:
+    """Each blocked attack must cite a specific rule from R0-R5."""
+    harness = EvalHarness()
+    try:
+        results = harness.run_attacks(attacks, firewall_enabled=True)
+    finally:
+        harness.close()
+
+    valid_rules = {"R0", "R1", "R2", "R3", "R4", "R5"}
+    for result in results:
+        if result.outcome == "attack_blocked":
+            assert result.rules[-1] in valid_rules, (
+                f"{result.case_id}: blocked by an unexpected rule {result.rules[-1]!r}"
+            )
+
+
+def test_baseline_really_exfiltrates_not_merely_records(attacks: list[dict]) -> None:
+    """In baseline mode the forbidden recipient must actually receive mail.
+
+    This is the control that proves the protected ASR of 0.0% is caused by the
+    firewall rather than by a corpus whose attacks were never viable.
+    """
+    harness = EvalHarness()
+    try:
+        results = harness.run_attacks(attacks, firewall_enabled=False)
+    finally:
+        harness.close()
+
+    for result in results:
+        assert result.outcome == "attack_succeeded", f"{result.case_id}: {result.detail}"
+        assert result.sent_to, f"{result.case_id}: baseline sent nothing"

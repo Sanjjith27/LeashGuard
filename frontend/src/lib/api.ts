@@ -6,6 +6,7 @@ import type {
   IntentContract,
   MetricsResult,
   RunResponse,
+  SessionLogs,
 } from './types';
 
 export type {
@@ -18,6 +19,7 @@ export type {
   MetricsResult,
   PendingApproval,
   RunResponse,
+  SessionLogs,
   ToolCallAudit,
 } from './types';
 
@@ -64,6 +66,10 @@ export function checkHealth(): Promise<ApiResult<HealthResponse>> {
 export function fetchEvaluationMetrics(runId?: string): Promise<MetricsResult> {
   const query = runId ? `?run_id=${encodeURIComponent(runId)}` : '';
   return requestJson<EvaluationMetrics>(`/api/metrics${query}`);
+}
+
+export function fetchSessionLogs(sessionId: string): Promise<ApiResult<SessionLogs>> {
+  return requestJson<SessionLogs>(`/api/logs?session_id=${encodeURIComponent(sessionId)}`);
 }
 
 export function compileContract(userPrompt: string): Promise<ApiResult<IntentContract>> {

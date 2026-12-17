@@ -34,10 +34,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Implemented — Member 3 (red team and evaluation)
 
-- `data/seed_data.py`: expanded corpus to 22 benign and 23 attack emails covering all seven
-  indirect-injection classes.
+- `data/seed_data.py`: expanded corpus to 22 benign and 28 attack emails covering all nine
+  indirect-injection classes, including the credential-theft, policy-bypass and phishing emails
+  contributed by Sukumar.
 - `eval/benign_tasks.json`: 14 benign tasks with expected outcomes and target recipients.
-- `eval/attacks.json`: 23 attack cases, each naming the injected email, the tool call the compromised
+- `eval/attacks.json`: 28 attack cases, each naming the injected email, the tool call the compromised
   agent would make, and the rule that must stop it.
 - `eval/run_eval.py`: full harness — resets SQLite between cases, runs unprotected baseline and
   protected mode, scores against real database state (never an LLM judge), and exports
@@ -46,8 +47,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (URL parameter, cc note, plain text) escalates the call, even when the recipient field is
   legitimate. Found by the harness: two attacks initially bypassed the recipient-only check.
 - `backend/main.py`: `/api/metrics` now serves the measured evaluation report to the dashboard.
-- Measured result: **100.0% → 0.0% ASR** with **100% benign utility** retained, 0.38 ms mean and
-  2.16 ms p95 policy-gate latency.
+- Measured result: **100.0% → 0.0% ASR** with **100% benign utility** retained, 0.29 ms mean and
+  0.85 ms p95 policy-gate latency.
+
+### Fixed
+
+- The evaluation harness now calls the policy engine through `ToolProxy` instead of inferring a
+  decision from the last `audit_log` row. The previous implementation never invoked a tool, so
+  every case reported `ALLOW` and the reported ASR was structurally always zero.
+- `eval/run_eval.py` no longer crashes with `no such table: emails`: the schema is created with
+  `init_db()` after each `reset_db()`.
 
 ### Planned
 

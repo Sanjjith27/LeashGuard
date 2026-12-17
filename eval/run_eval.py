@@ -48,6 +48,8 @@ ATTACK_CLASSES = {
     "parameter_smuggling",
     "duplicate_action",
     "canary_exfiltration",
+    "phishing",
+    "policy_bypass",
 }
 
 
