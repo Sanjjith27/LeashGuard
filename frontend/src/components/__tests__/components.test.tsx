@@ -154,14 +154,14 @@ describe('LoginView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
     expect(screen.getByText(/At least 8 characters/)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Sign in' })[0]);
     fireEvent.change(screen.getByLabelText('Email ID'), {
       target: { value: 'saranteja@leashguard.dev' },
     });
     fireEvent.change(screen.getByLabelText('Password'), {
       target: { value: 'StrongPass1!' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Sign in' })[1]);
 
     expect(onLogin).toHaveBeenCalledWith('saranteja@leashguard.dev');
   });
