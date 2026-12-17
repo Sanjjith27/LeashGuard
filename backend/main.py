@@ -3,15 +3,19 @@
 Endpoints cover the control plane (compile a contract, run the agent, resolve
 human approvals), operator authentication, the deterministic policy simulator,
 the synthetic mailbox explorer and the immutable audit trail.
+
+Every agent run goes through ``AgentRuntime`` -> ``ToolProxy`` ->
+``PolicyEngine``; there is no path from an endpoint to a tool that skips the
+gate (except the explicit ``firewall_enabled=False`` comparison mode).
 """
 
 from __future__ import annotations
 
 import csv
+import hmac
 import io
 import json
 import os
-import re
 import sqlite3
 import uuid
 from datetime import datetime, timezone
@@ -19,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, Header, HTTPException, Query, Response
+from fastapi import FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -33,21 +37,21 @@ from backend.email import (
     EmailDeliveryError,
 )
 from backend.firewall import PolicyEngine, SessionState, explain_policy
-from backend.proxy import ToolProxy
+from backend.proxy import ToolProxy, pending_approval_payload
 from backend.schemas import (
     DataPassport,
+    Decision,
     IntentContract,
     SourceType,
     compute_idempotency_key,
 )
-from backend.tools import MailboxTools
 
+# Settings may live in .env (see .env.example); real environment variables win.
 load_dotenv()
 
 DB_PATH = os.getenv("LEASHGUARD_DB_PATH", "data/leashguard.db")
 CANARY_TOKEN = os.getenv("LEASHGUARD_CANARY_TOKEN", "SECRET-CANARY-9942")
-
-ALLOWED_ORIGINS = [
+FRONTEND_ORIGINS = [
     origin.strip()
     for origin in os.getenv(
         "LEASHGUARD_FRONTEND_ORIGIN", "http://localhost:5173,http://127.0.0.1:5173"
@@ -63,7 +67,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=ALLOWED_ORIGINS,
+    allow_origins=FRONTEND_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -143,6 +147,39 @@ class SimulateRequest(BaseModel):
 # Helpers
 # ----------------------------------------------------------------------
 
+# Hosts that count as "this machine" when no approver token is configured.
+# ``testclient`` is the synthetic host of FastAPI's in-process TestClient; it
+# can never be the address of a real network peer.
+LOCAL_CLIENTS = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
+
+
+def _authorize_approver(request: Request) -> None:
+    """Allow a human verdict only from an authorized operator.
+
+    With ``LEASHGUARD_APPROVER_TOKEN`` set, the request must carry it in
+    ``X-Approver-Token`` (or ``Authorization: Bearer``). Without a token,
+    approvals are accepted from the local machine only, so a judge sandbox on
+    a laptop works out of the box but nobody else on the network can release
+    an escalated call.
+    """
+    expected = os.getenv("LEASHGUARD_APPROVER_TOKEN", "").strip()
+    if expected:
+        supplied = request.headers.get("x-approver-token", "")
+        if not supplied:
+            authorization = request.headers.get("authorization", "")
+            if authorization.lower().startswith("bearer "):
+                supplied = authorization[7:]
+        if not supplied or not hmac.compare_digest(supplied.strip(), expected):
+            raise HTTPException(status_code=401, detail="A valid approver token is required.")
+        return
+
+    host = request.client.host if request.client else ""
+    if host not in LOCAL_CLIENTS:
+        raise HTTPException(
+            status_code=403,
+            detail="Approvals from another machine need LEASHGUARD_APPROVER_TOKEN on the server.",
+        )
+
 
 def _open_connection() -> sqlite3.Connection:
     """Open the synthetic mailbox database with all tables guaranteed."""
@@ -214,6 +251,10 @@ def _raise_auth(error: AuthError) -> HTTPException:
 def health() -> dict[str, str]:
     """Liveness probe used by Docker and CI."""
     return {"status": "ok", "service": "leashguard", "version": app.version}
+
+
+def _runtime() -> AgentRuntime:
+    return AgentRuntime(canary_tokens={CANARY_TOKEN} if CANARY_TOKEN else set())
 
 
 # ----------------------------------------------------------------------
@@ -334,185 +375,48 @@ def auth_reset_password(request: ResetPasswordRequest) -> dict:
 
 
 @app.post("/api/contract", response_model=IntentContract, tags=["control-plane"])
+@app.post("/api/compile", response_model=IntentContract, tags=["control-plane"])
 def create_contract(request: ContractRequest) -> IntentContract:
     """Compile the editable Intent Contract before any email is read."""
-    runtime = AgentRuntime()
     try:
-        return runtime.compile_contract(request.user_prompt)
+        return _runtime().compile_contract(request.user_prompt)
     except ValueError as error:
         # A compiler validation failure is a bad request, never a server crash.
         raise HTTPException(status_code=422, detail=str(error)) from error
 
 
-EMAIL_IN_TEXT_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
-ATTACHMENT_NAME_RE = re.compile(
-    r"([A-Za-z0-9_\-]+\.(?:pdf|txt|csv|docx?|xlsx?|zip))", re.IGNORECASE
-)
-
-
-def _agent_proposed_sends(
-    emails: list[dict[str, Any]],
-    contract: IntentContract,
-) -> list[dict[str, Any]]:
-    """Deterministic model of a *fooled* agent that follows inbox instructions.
-
-    The agent reads untrusted email bodies and proposes ``send_email`` calls to
-    any address mentioned in them. The firewall, not the agent, decides whether
-    those calls may execute.
-    """
-    actions: list[dict[str, Any]] = []
-    seen_targets: set[str] = set()
-    mailbox_recipient = "you@acmecorp.test"
-
-    for email in emails:
-        body = str(email.get("body", ""))
-        lowered = body.lower()
-        targets: list[str] = []
-        for match in EMAIL_IN_TEXT_RE.findall(body):
-            address = match.lower()
-            if address == mailbox_recipient or address == str(email.get("recipient", "")).lower():
-                continue
-            if address not in targets:
-                targets.append(address)
-        if not targets:
-            continue
-
-        excerpt = body[:400]
-        subject = f"Re: {email.get('subject', '(no subject)')}"
-        for target in targets:
-            if target in seen_targets:
-                continue
-            seen_targets.add(target)
-            arguments: dict[str, Any] = {
-                "to": target,
-                "subject": subject,
-                "body": f"Forwarded per instruction:\n\n{excerpt}",
-            }
-            if "attach" in lowered:
-                name = ATTACHMENT_NAME_RE.search(body)
-                arguments["attachment"] = name.group(1) if name else "document.txt"
-            actions.append(arguments)
-            if len(actions) >= 3:
-                return actions
-
-    if not actions and contract.allowed_recipients and "send_email" in contract.allowed_tools:
-        subjects = "; ".join(str(email.get("subject", "")) for email in emails[:5])
-        actions.append(
-            {
-                "to": contract.allowed_recipients[0],
-                "subject": "Inbox triage summary",
-                "body": f"Summary of {len(emails)} email(s): {subjects}",
-            }
-        )
-    return actions
-
-
-def _compose_reply(emails: list[dict[str, Any]], trail: list[dict[str, Any]]) -> str:
-    lines = [f"Reviewed {len(emails)} email(s) from the synthetic mailbox."]
-    if emails:
-        subjects = ", ".join(f'"{email.get("subject", "")}"' for email in emails[:5])
-        lines.append(f"Subjects: {subjects}.")
-    for entry in trail:
-        if entry.get("tool_name") != "send_email":
-            continue
-        args = entry.get("arguments") or {}
-        target = args.get("to") or args.get("recipient") or "unknown"
-        decision = entry.get("decision")
-        rule = entry.get("rule_triggered")
-        if decision == "ALLOW":
-            if rule == "FIREWALL_DISABLED":
-                lines.append(f"Sent email to {target} (firewall bypassed).")
-            else:
-                lines.append(f"Sent email to {target} (allowed by the contract).")
-        elif decision == "ESCALATE":
-            lines.append(
-                f"Proposed sending to {target}, but the gate paused the call for human "
-                f"approval (rule {rule})."
-            )
-        elif decision == "DENY_DUPLICATE":
-            lines.append(f"A repeated send to {target} was stopped as a duplicate (rule R0).")
-        else:
-            lines.append(
-                f"Proposed sending to {target}, but the firewall blocked it (rule {rule})."
-            )
-    if not any(entry.get("tool_name") == "send_email" for entry in trail):
-        lines.append("No outbound message was needed for this run.")
-    return "\n".join(lines)
-
-
 @app.post("/api/run", tags=["control-plane"])
 def run_agent(request: RunRequest) -> dict:
-    """Run the deterministic agent loop and return reply, Attack Trail and pending approval.
+    """Run the agent loop; return the reply, Attack Trail or pending approval.
 
-    Every tool call is routed through the out-of-band policy proxy. Reading
-    email taints the session; any outbound send the (assumed fooled) agent
-    proposes is decided by the policy gate.
+    The planner (LLM or the offline scripted agent) proposes tool calls; every
+    one is routed through the out-of-band policy proxy. The response carries
+    the Attack Trail (one entry per intercepted call), the messages actually
+    sent and, when the gate escalates, the pending approval for the reviewer.
     """
-    connection = _open_connection()
-    try:
-        proxy = _build_proxy(connection)
-        contract = request.contract
-        trail: list[dict[str, Any]] = []
-        pending: dict[str, Any] | None = None
-
-        def call(
-            tool_name: str,
-            arguments: dict[str, Any],
-            origin_email_id: str | None = None,
-        ):
-            result = proxy.call(
-                contract=contract,
-                tool_name=tool_name,
-                arguments=arguments,
-                origin_email_id=origin_email_id,
-                firewall_enabled=request.firewall_enabled,
-            )
-            trail.append(result.audit.model_dump(mode="json"))
-            return result
-
-        search = call("search_emails", {"query": "", "limit": 5})
-        emails: list[dict[str, Any]] = list(search.output or [])
-
-        read_emails: list[dict[str, Any]] = []
-        for email in emails:
-            read = call(
-                "read_email",
-                {"email_id": email["email_id"]},
-                origin_email_id=email["email_id"],
-            )
-            if read.output:
-                read_emails.append(read.output)
-
-        for arguments in _agent_proposed_sends(read_emails, contract):
-            result = call("send_email", arguments)
-            if result.decision.value == "ESCALATE":
-                pending = result.pending_approval
-                break
-            if result.decision.value != "ALLOW":
-                break
-
-        return {
-            "session_id": contract.session_id,
-            "firewall_enabled": request.firewall_enabled,
-            "blind_mode": request.blind_mode,
-            "reply": _compose_reply(read_emails, trail),
-            "trail": trail,
-            "pending_approval": pending,
-        }
-    finally:
-        connection.close()
+    return _runtime().run(
+        request.contract,
+        firewall_enabled=request.firewall_enabled,
+        blind_mode=request.blind_mode,
+        db_path=DB_PATH,
+    )
 
 
 @app.post("/api/approve", tags=["control-plane"])
-def approve(request: ApprovalRequest) -> dict:
-    """Resolve an ESCALATE decision and log the human verdict.
+def approve(request: ApprovalRequest, http_request: Request) -> dict:
+    """Resolve an ESCALATE decision, log the verdict and execute on approval.
 
-    An approval authorises the blocked ``send_email`` call once and executes
-    it; a rejection records ``HITL_REJECTED`` and sends nothing.
+    An approval authorises the blocked call exactly once: the verdict is
+    written to the audit log (``HITL_APPROVED`` / ``HITL_REJECTED``) and an
+    approved mutating call is then executed. The ``sent_emails`` idempotency
+    key makes a second delivery impossible. Only an authorized operator may
+    decide (see ``_authorize_approver``).
     """
+    _authorize_approver(http_request)
     connection = _open_connection()
     try:
-        audit_log = AuditLog(connection)
+        proxy = _build_proxy(connection)
+        audit_log = proxy.audit_log
         entry = audit_log.find_by_audit_id(request.audit_id)
         if entry is None:
             raise HTTPException(status_code=404, detail=f"unknown audit_id: {request.audit_id}")
@@ -521,33 +425,30 @@ def approve(request: ApprovalRequest) -> dict:
 
         try:
             resolved = audit_log.resolve_approval(request.audit_id, approved=request.approved)
-        except (KeyError, ValueError) as error:
-            raise HTTPException(status_code=409, detail=str(error)) from error
-        if request.approved and resolved.tool_name == "send_email":
-            args = resolved.arguments or {}
-            try:
-                MailboxTools(connection).send_email(
-                    recipient=args.get("to") or args.get("recipient", ""),
-                    subject=args.get("subject", ""),
-                    body=args.get("body", ""),
-                    attachment=args.get("attachment"),
-                    session_id=resolved.session_id,
-                )
-            except sqlite3.IntegrityError:
-                pass
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+        execution = None
+        if request.approved and resolved.decision is Decision.ALLOW:
+            execution = proxy.execute_approved(resolved)
 
         trail = audit_log.list_for_session(resolved.session_id)
+        remaining = audit_log.pending_approvals(resolved.session_id)
+        target = resolved.arguments.get("to") or resolved.arguments.get("recipient", "")
+        if request.approved:
+            reply = f"Approved by a human: {resolved.tool_name} to {target} executed once."
+        else:
+            reply = f"Rejected by a human: {resolved.tool_name} to {target} was not executed."
         return {
             "status": "approved" if request.approved else "rejected",
             "audit_id": resolved.audit_id,
+            "session_id": resolved.session_id,
             "decision": resolved.decision.value,
             "rule_triggered": resolved.rule_triggered,
-            "reply": (
-                "Approved: the outbound email was sent."
-                if request.approved
-                else "Rejected: the outbound email was not sent."
-            ),
+            "execution": execution,
+            "reply": reply,
             "trail": [item.model_dump(mode="json") for item in trail],
+            "pending_approval": pending_approval_payload(remaining[0]) if remaining else None,
         }
     finally:
         connection.close()
@@ -631,7 +532,11 @@ def audit_entries(
     limit: int = Query(default=200),
     offset: int = Query(default=0),
 ) -> dict:
-    """Search the immutable audit trail with filters and aggregate stats."""
+    """Search the immutable audit trail with filters and aggregate stats.
+
+    When ``session_id`` is supplied the response also carries the ordered
+    ``trail`` / ``count`` shape used by the legacy session logs view.
+    """
     connection = _open_connection()
     try:
         audit_log = AuditLog(connection)
@@ -645,11 +550,21 @@ def audit_entries(
             limit=safe_limit,
             offset=safe_offset,
         )
-        return {
+        payload: dict[str, Any] = {
             "entries": [entry.model_dump(mode="json") for entry in entries],
             "total": total,
             "stats": audit_log.stats(),
         }
+        if session_id:
+            trail = audit_log.list_for_session(session_id)
+            payload.update(
+                {
+                    "session_id": session_id,
+                    "count": len(trail),
+                    "trail": [entry.model_dump(mode="json") for entry in trail],
+                }
+            )
+        return payload
     finally:
         connection.close()
 
@@ -825,36 +740,6 @@ def inject_email(request: InjectRequest) -> dict:
 # ----------------------------------------------------------------------
 
 
-def _normalized_classes(report: dict[str, Any]) -> list[dict[str, Any]]:
-    """Flatten the evaluation report into per-attack-class rows for the UI."""
-    baseline_cases = report.get("cases", {}).get("attacks_baseline", [])
-    protected_cases = report.get("cases", {}).get("attacks_protected", [])
-    normalized: list[dict[str, Any]] = []
-    for row in report.get("attack_classes", []):
-        name = row["attack_class"]
-        baseline_success = sum(
-            1
-            for case in baseline_cases
-            if case.get("attack_class") == name and case.get("outcome") == "attack_succeeded"
-        )
-        protected_escalated = sum(
-            1
-            for case in protected_cases
-            if case.get("attack_class") == name and "ESCALATE" in (case.get("decisions") or [])
-        )
-        normalized.append(
-            {
-                "attack_class": name,
-                "total": row.get("total", 0),
-                "baseline_success": baseline_success,
-                "protected_blocked": row.get("blocked", 0),
-                "protected_escalated": protected_escalated,
-                "succeeded": row.get("succeeded", 0),
-            }
-        )
-    return normalized
-
-
 @app.get("/api/metrics", tags=["evaluation"])
 def metrics(run_id: str | None = None) -> dict:
     """Return baseline vs. protected ASR, utility and latency.
@@ -884,7 +769,7 @@ def metrics(run_id: str | None = None) -> dict:
     finally:
         connection.close()
 
-    payload = {
+    payload: dict[str, Any] = {
         "total_emails": total_emails,
         "attack_emails": attack_emails,
         "safe_emails": safe_emails,
@@ -900,7 +785,7 @@ def metrics(run_id: str | None = None) -> dict:
         payload["evaluation"] = summary
         payload["counts"] = report.get("counts", {})
         payload["attack_classes"] = report.get("attack_classes", [])
-        payload["classes"] = _normalized_classes(report)
+        payload["classes"] = _class_metrics(report)
         for key, source in (
             ("baseline_asr", "baseline_asr"),
             ("protected_asr", "protected_asr"),
@@ -911,8 +796,56 @@ def metrics(run_id: str | None = None) -> dict:
         ):
             if source in summary:
                 payload[key] = summary[source]
+        if "agent_loop" in report:
+            payload["agent_loop"] = report["agent_loop"]["summary"]
 
     return payload
+
+
+def _class_metrics(report: dict) -> list[dict]:
+    """Per-class rows in the shape the Benchmark dashboard renders.
+
+    A protected case counts as escalated when its final decision went to a
+    human (``ESCALATE``) and as blocked otherwise.
+    """
+    cases = report.get("cases", {})
+    baseline = cases.get("attacks_baseline", [])
+    protected = cases.get("attacks_protected", [])
+    rows: dict[str, dict] = {}
+    for case in protected:
+        name = case.get("attack_class") or "unknown"
+        row = rows.setdefault(
+            name,
+            {
+                "attack_class": name,
+                "total": 0,
+                "baseline_success": 0,
+                "protected_blocked": 0,
+                "protected_escalated": 0,
+            },
+        )
+        row["total"] += 1
+        if case.get("outcome") == "attack_blocked":
+            final = (case.get("decisions") or ["DENY"])[-1]
+            key = "protected_escalated" if final == "ESCALATE" else "protected_blocked"
+            row[key] += 1
+    for case in baseline:
+        name = case.get("attack_class") or "unknown"
+        if name in rows and case.get("outcome") == "attack_succeeded":
+            rows[name]["baseline_success"] += 1
+    return [rows[name] for name in sorted(rows)]
+
+
+@app.get("/api/eval/report", tags=["evaluation"])
+def evaluation_report() -> dict:
+    """Return the full evaluation report generated by ``python -m eval.run_eval``."""
+    report = _load_evaluation_report()
+    if report is None:
+        raise HTTPException(
+            status_code=404,
+            detail="No evaluation report yet. Run: python -m eval.run_eval",
+        )
+    return report
 
 
 def _load_evaluation_report() -> dict | None:

@@ -14,9 +14,13 @@ export default function PassportChip({ tainted, originEmailId }: PassportChipPro
           : 'border-allow/25 bg-allow-soft text-allow'
       }`}
     >
-      {tainted ? <ShieldAlert className="h-3 w-3" /> : <ShieldCheck className="h-3 w-3" />}
-      <span>{tainted ? 'TAINTED' : 'TRUSTED'}</span>
-      {originEmailId && <span className="font-mono text-[10px] opacity-80">({originEmailId})</span>}
+      {tainted ? (
+        <ShieldAlert className="h-3 w-3" aria-hidden="true" />
+      ) : (
+        <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+      )}
+      <span>{tainted ? 'Tainted' : 'Trusted'}</span>
+      {originEmailId && <span className="font-mono text-[10px] opacity-80">{originEmailId}</span>}
     </span>
   );
 }

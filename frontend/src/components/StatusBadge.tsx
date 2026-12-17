@@ -10,7 +10,7 @@ const STYLES: Record<Decision, string> = {
 export default function StatusBadge({ decision }: { decision: Decision }) {
   return (
     <span
-      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-semibold tracking-wider ${STYLES[decision] ?? STYLES.DENY}`}
+      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-semibold tracking-wider ${STYLES[decision] ?? STYLES.DENY}`}
     >
       {decision}
     </span>

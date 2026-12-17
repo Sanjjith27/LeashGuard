@@ -17,7 +17,6 @@ import {
   Play,
   ShieldAlert,
   ShieldCheck,
-  Sparkles,
   Terminal,
   UserCheck,
   XCircle,
@@ -35,8 +34,7 @@ export type AppTab =
   | 'audit'
   | 'approvals'
   | 'benchmarks'
-  | 'mailbox'
-  | 'stories';
+  | 'mailbox';
 
 interface LandingViewProps {
   firewallEnabled: boolean;
@@ -280,13 +278,6 @@ const FEATURES: {
     title: 'Evaluation Harness',
     desc: 'Baseline vs. protected attack success rate, benign utility and latency, broken down by attack class.',
     tag: 'Measure',
-  },
-  {
-    tab: 'stories',
-    icon: Sparkles,
-    title: 'Field Stories',
-    desc: 'Deployment blueprints for FinTech, SaaS, healthcare and DevTools teams using the same deterministic gate.',
-    tag: 'Learn',
   },
 ];
 

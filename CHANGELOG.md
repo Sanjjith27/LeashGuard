@@ -7,6 +7,39 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Security and evaluation hardening
+
+- `backend/firewall.py`: the R2 canary scanner now matches case, spacing and separator variants
+  and decodes hex, base64 and ROT13, closing the `Secret-Canary-9942` hex bypass (email 111).
+- `backend/main.py`: `/api/approve` requires `LEASHGUARD_APPROVER_TOKEN` when it is set and is
+  otherwise limited to the local machine; `.env` is loaded at startup. The Vite dev proxy
+  attaches the token server-side.
+- `eval/run_eval.py`: `--planner llm` runs the agent-loop suite on the configured model and
+  records which planner ran each case.
+- `eval/gate.py` and CI: the smoke job fails on ASR, utility or latency regressions and uploads
+  the report; a new frontend job runs `npm ci`, `npm test` and `npm run build`.
+
+### Implemented — agent runtime, Blind Agent Mode and end-to-end wiring
+
+- `backend/agent.py`: `compile_contract` extracts tools, recipients, attachments and send quota
+  with one structured-output call to an OpenAI-compatible model when `LLM_API_KEY` is set, and a
+  deterministic parser otherwise; the model can never add a recipient the prompt does not name.
+  `run` drives a multi-step planner (LLM tool-calling loop, or the offline `ScriptedPlanner` that
+  obeys injected instructions) and routes every call through `ToolProxy`.
+- `backend/proxy.py`: Blind Agent Mode (tokenized output, gate on the resolved view, re-hydration
+  only on `ALLOW`, `BLIND_TOKEN` denial); duplicate check and audit write now happen before the
+  tool runs; cc/bcc are real deliveries; `execute_approved` for HITL approvals.
+- `backend/vault.py`: case-preserving re-hydration, `resolve`, `unknown_tokens`, `describe`.
+- `backend/main.py`: `/api/run` uses the agent runtime; `/api/approve` executes an approved call
+  once (409 when already resolved); aliases `/api/compile`, `/api/audit`; new `/api/eval/report`;
+  `/api/metrics` serves the per-class rows the Benchmark dashboard renders.
+- `backend/tools.py`: search returns newest mail first, so sandbox-injected emails are read.
+- `eval/run_eval.py`: end-to-end agent-loop suite (baseline, protected, blind); each harness uses
+  its own scratch database, fixing flaky test runs.
+- `backend/Dockerfile`: seeds the mailbox on start; new `.dockerignore`.
+- Frontend: Sandbox trail shows the tokenized call and re-hydration state in blind mode.
+- Docs: Blind Agent Mode, roadmap, license log and README updated.
+
 ### Added
 
 - Repository scaffold: package layout, FastAPI skeleton, synthetic seed script, evaluation corpus

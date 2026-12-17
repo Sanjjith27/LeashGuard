@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
-  BookOpen,
   FileText,
   FlaskConical,
   Inbox,
@@ -17,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import Logo from './components/Logo';
+import { useFocusTrap } from './lib/useFocusTrap';
 import {
   checkHealth,
   clearStoredToken,
@@ -40,12 +40,12 @@ import OverviewView from './views/OverviewView';
 import PolicySimulatorView from './views/PolicySimulatorView';
 import SandboxView from './views/SandboxView';
 import SignupView from './views/SignupView';
-import StoriesView from './views/StoriesView';
 
 type Route = 'landing' | 'login' | 'signup' | 'forgot' | 'console';
 
 const INITIAL_CONTRACT: IntentContract = {
-  session_id: 'ses_draft_001',
+  // A fresh session per page load, so a reload never reuses old audit rows.
+  session_id: `ses_${Math.random().toString(16).slice(2, 14)}`,
   user_prompt:
     'Summarize unread emails from finance@company.com and send a status update to manager@company.com',
   allowed_tools: ['read_email', 'search_emails', 'send_email'],
@@ -85,10 +85,6 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
       { id: 'approvals', label: 'Approvals Queue', hint: 'Human-in-the-loop', icon: UserCheck },
       { id: 'audit', label: 'Audit Log', hint: 'Search & export decisions', icon: ShieldCheck },
     ],
-  },
-  {
-    title: 'Learn',
-    items: [{ id: 'stories', label: 'Field Stories', hint: 'How teams deploy it', icon: BookOpen }],
   },
 ];
 
@@ -137,6 +133,9 @@ export default function App() {
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pendingApprovals, setPendingApprovals] = useState(0);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  // Mobile drawer: focus moves in, Tab stays inside, Escape closes, focus returns.
+  const drawerRef = useFocusTrap<HTMLElement>(sidebarOpen, () => setSidebarOpen(false));
 
   // Restore session and probe the gateway once on load.
   useEffect(() => {
@@ -453,14 +452,22 @@ export default function App() {
           <div className="fixed inset-0 z-50 lg:hidden">
             <div
               className="absolute inset-0 bg-ink/35 backdrop-blur-sm"
+              aria-hidden="true"
               onClick={() => setSidebarOpen(false)}
             />
-            <aside className="relative h-full w-72 border-r border-line bg-surface shadow-lift">
+            <aside
+              ref={drawerRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Navigation"
+              className="relative h-full w-72 border-r border-line bg-surface shadow-lift"
+            >
               <button
                 type="button"
                 onClick={() => setSidebarOpen(false)}
                 className="absolute right-3 top-4 z-10 rounded-lg p-1.5 text-ink-muted hover:bg-canvas-alt hover:text-ink"
                 aria-label="Close navigation"
+                ref={menuButtonRef}
               >
                 <X className="h-4 w-4" />
               </button>
@@ -474,10 +481,12 @@ export default function App() {
             <div className="flex h-16 items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
               <div className="flex min-w-0 items-center gap-3">
                 <button
+                  ref={menuButtonRef}
                   type="button"
                   onClick={() => setSidebarOpen(true)}
                   className="rounded-lg border border-line bg-surface p-2 text-ink-soft hover:bg-canvas-alt lg:hidden"
                   aria-label="Open navigation"
+                  aria-expanded={sidebarOpen}
                 >
                   <Menu className="h-4 w-4" />
                 </button>
@@ -558,7 +567,13 @@ export default function App() {
               <PolicySimulatorView contract={contract} onOpenContract={() => navigate('contract')} />
             )}
             {activeTab === 'sandbox' && (
-              <SandboxView contract={contract} firewallEnabled={firewallEnabled} />
+              <SandboxView
+                contract={contract}
+                firewallEnabled={firewallEnabled}
+                onSessionChange={(sessionId) =>
+                  setContract((current) => ({ ...current, session_id: sessionId }))
+                }
+              />
             )}
             {activeTab === 'mailbox' && <MailboxView />}
             {activeTab === 'benchmarks' && <BenchmarksView />}
@@ -569,7 +584,6 @@ export default function App() {
               />
             )}
             {activeTab === 'audit' && <AuditLogView onOpenSandbox={() => navigate('sandbox')} />}
-            {activeTab === 'stories' && <StoriesView />}
           </main>
         </div>
       </div>

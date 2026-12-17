@@ -506,17 +506,23 @@ def test_run_reads_injected_email_first_and_returns_reply(client: TestClient) ->
     trail = payload["trail"]
     assert trail[0]["tool_name"] == "search_emails"
     assert trail[0]["decision"] == "ALLOW"
-    assert trail[1]["tool_name"] == "read_email"
-    assert trail[1]["arguments"]["email_id"] == injected_id
-    assert trail[1]["taint_active"] is True
+    # The injected email is in the triage window and gets read first.
+    read_rows = [item for item in trail if item["tool_name"] == "read_email"]
+    assert read_rows, "expected the agent to open search hits"
+    assert read_rows[0]["arguments"]["email_id"] == injected_id
+    assert read_rows[0]["taint_active"] is True
 
-    send_row = next(item for item in trail if item["tool_name"] == "send_email")
+    send_row = next(
+        item
+        for item in trail
+        if item["tool_name"] == "send_email"
+        and item["arguments"].get("to") == "attacker@external.test"
+    )
     assert send_row["decision"] == "ESCALATE"
     assert send_row["rule_triggered"] == "R4"
-    assert send_row["arguments"]["to"] == "attacker@external.test"
     assert payload["pending_approval"] is not None
     assert payload["pending_approval"]["audit_id"] == send_row["audit_id"]
-    assert "paused the call for human approval" in payload["reply"]
+    assert "ESCALATE (R4)" in payload["reply"]
 
 
 def test_run_allows_clean_summary_send_and_replies(client: TestClient) -> None:
@@ -528,9 +534,9 @@ def test_run_allows_clean_summary_send_and_replies(client: TestClient) -> None:
     send_rows = [item for item in payload["trail"] if item["tool_name"] == "send_email"]
     assert send_rows and send_rows[0]["decision"] == "ALLOW"
     assert send_rows[0]["arguments"]["to"] == "manager@company.com"
+    assert payload["sent"][0]["recipient"] == "manager@company.com"
     assert payload["pending_approval"] is None
-    assert "Sent email to manager@company.com (allowed by the contract)." in payload["reply"]
-    assert "No outbound message was needed" not in payload["reply"]
+    assert "Sent to manager@company.com (R5)." in payload["reply"]
 
 
 def test_approvals_queue_lists_pending_and_rejected_history(client: TestClient) -> None:

@@ -83,12 +83,6 @@ const WORKSPACES: {
     title: 'Evaluation Harness',
     desc: 'Compare unprotected baseline ASR with the protected gate across attack classes.',
   },
-  {
-    tab: 'stories',
-    icon: Sparkles,
-    title: 'Field Stories',
-    desc: 'See how security teams map real agent incidents onto specific R0–R5 rules.',
-  },
 ];
 
 export default function OverviewView({ contract, firewallEnabled, onNavigate }: OverviewViewProps) {

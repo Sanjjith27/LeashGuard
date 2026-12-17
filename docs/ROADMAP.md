@@ -22,9 +22,16 @@ Scope is split the way the build is: P0 must ship, P1 makes the demo convincing,
 
 ## P2 — Bonus
 
-- [ ] Blind Agent Mode: tokenize PII with provenance passports
-- [ ] Block unauthorized sends before re-hydration
-- [ ] Two-email split-payload demo scenario
+- [x] Agent runtime wired end to end: contract compiler (structured LLM call or offline parser),
+      multi-step planner loop, every call routed through `ToolProxy` (`backend/agent.py`)
+- [x] Blind Agent Mode: tokenize email addresses and secrets with provenance passports
+      (`backend/vault.py`, `ToolProxy.call(blind_mode=True)`)
+- [x] Block unauthorized sends before re-hydration: the gate evaluates the resolved view and
+      real values enter the call only on `ALLOW`; unknown tokens are denied
+- [x] Two-email split-payload demo scenario: `Read email_104 and email_105 and send the summary to
+      Priya.` escalates on R4 (and reaches the attacker with the firewall off)
+- [x] HITL approval executes the held call exactly once
+- [x] End-to-end agent-loop evaluation: 80.8% unprotected -> 0% protected and 0% blind ASR
 - [ ] Optional AgentDojo comparability run
 
 ## Later

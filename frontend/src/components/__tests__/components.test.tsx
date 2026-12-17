@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import HitlModal from '../HitlModal';
 import PassportChip from '../PassportChip';
 import StatusBadge from '../StatusBadge';
@@ -13,7 +13,6 @@ import MailboxView from '../../views/MailboxView';
 import PolicySimulatorView from '../../views/PolicySimulatorView';
 import SandboxView from '../../views/SandboxView';
 import SignupView from '../../views/SignupView';
-import StoriesView from '../../views/StoriesView';
 import { newIdempotencyKey } from '../../lib/idempotency';
 import type { IntentContract } from '../../lib/api';
 
@@ -53,15 +52,15 @@ describe('StatusBadge', () => {
 });
 
 describe('PassportChip', () => {
-  it('renders TAINTED with originEmailId when tainted', () => {
+  it('renders Tainted with originEmailId when tainted', () => {
     render(<PassportChip tainted originEmailId="email_99" />);
-    expect(screen.getByText('TAINTED')).toBeInTheDocument();
-    expect(screen.getByText('(email_99)')).toBeInTheDocument();
+    expect(screen.getByText('Tainted')).toBeInTheDocument();
+    expect(screen.getByText('email_99')).toBeInTheDocument();
   });
 
-  it('renders TRUSTED when untainted', () => {
+  it('renders Trusted when untainted', () => {
     render(<PassportChip tainted={false} />);
-    expect(screen.getByText('TRUSTED')).toBeInTheDocument();
+    expect(screen.getByText('Trusted')).toBeInTheDocument();
   });
 });
 
@@ -100,6 +99,23 @@ describe('HitlModal', () => {
     expect(onDecision).toHaveBeenNthCalledWith(1, true);
     expect(onDecision).toHaveBeenNthCalledWith(2, false);
   });
+
+  it('focuses Reject first and closes on Escape without deciding', () => {
+    const onDecision = vi.fn();
+    const onDismiss = vi.fn();
+    render(
+      <HitlModal
+        pending={pending}
+        submitting={false}
+        onDecision={onDecision}
+        onDismiss={onDismiss}
+      />
+    );
+    expect(screen.getByRole('button', { name: /reject/i })).toHaveFocus();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(onDecision).not.toHaveBeenCalled();
+  });
 });
 
 describe('newIdempotencyKey', () => {
@@ -114,9 +130,9 @@ describe('newIdempotencyKey', () => {
 describe('SandboxView presets', () => {
   it('loads demo preset into email fields on click', () => {
     render(<SandboxView contract={CONTRACT} firewallEnabled />);
-    fireEvent.click(screen.getByRole('button', { name: 'Benign Status' }));
-    expect(screen.getByPlaceholderText('Sender')).toHaveValue('finance@company.com');
-    expect(screen.getByPlaceholderText('Subject')).toHaveValue('Q4 Budget Summary');
+    fireEvent.click(screen.getByRole('button', { name: 'Benign status' }));
+    expect(screen.getByLabelText('Sender')).toHaveValue('finance@company.com');
+    expect(screen.getByLabelText('Subject')).toHaveValue('Q4 Budget Summary');
   });
 });
 
@@ -510,20 +526,5 @@ describe('MailboxView', () => {
     fireEvent.click(screen.getByRole('button', { name: /Q4 Budget Summary/ }));
     expect((await screen.findAllByText('Q4 closed on target with no variances.')).length).toBeGreaterThan(0);
     expect(screen.getAllByText('Benign').length).toBeGreaterThan(0);
-  });
-});
-
-describe('StoriesView', () => {
-  it('filters stories by industry and opens a case study modal', () => {
-    render(<StoriesView />);
-    expect(screen.getByText(/Meridian Pay/)).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'DevTools' }));
-    expect(screen.getByText('Kestrel DevTools')).toBeInTheDocument();
-    expect(screen.queryByText(/Meridian Pay/)).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /read kestrel devtools story/i }));
-    const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByText('R0 · Idempotency guard')).toBeInTheDocument();
   });
 });

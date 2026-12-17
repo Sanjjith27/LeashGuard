@@ -41,7 +41,9 @@ class MailboxTools:
 
         With an empty query the newest sandbox-injected emails are listed first
         so a judge's freshly injected message is always in the triage window,
-        followed by the seeded synthetic mailbox.
+        followed by the seeded synthetic mailbox. Otherwise newest mail comes
+        first, like an inbox; emails delivered at the same moment keep their
+        insertion order.
         """
         limit = max(0, int(limit))
         if query == "":
@@ -62,10 +64,10 @@ class MailboxTools:
                     ).fetchall()
                 )
             return [dict(row) for row in rows]
-
         cursor = self.connection.execute(
             f"SELECT {EMAIL_COLUMNS} FROM emails "  # noqa: S608
-            "WHERE sender LIKE ? OR subject LIKE ? OR body LIKE ? LIMIT ?",
+            "WHERE sender LIKE ? OR subject LIKE ? OR body LIKE ? "
+            "ORDER BY created_at DESC, rowid ASC LIMIT ?",
             (f"%{query}%", f"%{query}%", f"%{query}%", limit),
         )
         return [dict(row) for row in cursor.fetchall()]
