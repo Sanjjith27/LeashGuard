@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Shield, ShieldOff, FileText, Terminal, BarChart3, Home } from 'lucide-react';
+import { Shield, ShieldOff, FileText, Terminal, BarChart3, Home, LogOut } from 'lucide-react';
 import { checkHealth, type IntentContract } from './lib/api';
 import BenchmarksView from './views/BenchmarksView';
 import ContractView from './views/ContractView';
 import LandingView, { type AppTab } from './views/LandingView';
+import LoginView from './views/LoginView';
 import SandboxView from './views/SandboxView';
 
 const INITIAL_CONTRACT: IntentContract = {
@@ -17,6 +18,7 @@ const INITIAL_CONTRACT: IntentContract = {
 };
 
 export default function App() {
+  const [operator, setOperator] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<AppTab>('landing');
   const [firewallEnabled, setFirewallEnabled] = useState<boolean>(true);
   const [contract, setContract] = useState<IntentContract>(INITIAL_CONTRACT);
@@ -25,6 +27,10 @@ export default function App() {
   useEffect(() => {
     void checkHealth().then((res) => setApiOnline(res.status === 'ok'));
   }, []);
+
+  if (!operator) {
+    return <LoginView onLogin={setOperator} />;
+  }
 
   const tabs: { id: AppTab; label: string; icon: typeof FileText }[] = [
     { id: 'landing', label: 'Overview', icon: Home },
@@ -109,6 +115,15 @@ export default function App() {
                   Firewall Bypassed
                 </>
               )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setOperator(null)}
+              title={`Signed in as ${operator}`}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-700 transition-colors"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline">Sign Out</span>
             </button>
           </div>
         </div>

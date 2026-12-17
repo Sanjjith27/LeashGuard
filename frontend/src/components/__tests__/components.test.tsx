@@ -5,6 +5,7 @@ import PassportChip from '../PassportChip';
 import StatusBadge from '../StatusBadge';
 import ContractView from '../../views/ContractView';
 import LandingView from '../../views/LandingView';
+import LoginView from '../../views/LoginView';
 import SandboxView from '../../views/SandboxView';
 import { newIdempotencyKey } from '../../lib/idempotency';
 
@@ -141,5 +142,23 @@ describe('LandingView', () => {
     expect(screen.getByText(/R1 • Read-Only Capability/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Tainted Escalation' }));
     expect(screen.getByText(/R4 • Tainted Outbound Gate/)).toBeInTheDocument();
+  });
+});
+
+describe('LoginView 3D gate', () => {
+  it('flips between Operator Sign In and Zero-Trust Token faces and submits login', () => {
+    vi.useFakeTimers();
+    const onLogin = vi.fn();
+    render(<LoginView onLogin={onLogin} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /use session token/i }));
+    expect(screen.getByText(/Zero-Trust Token/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /back to sign in/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^enter console$/i }));
+    vi.advanceTimersByTime(350);
+
+    expect(onLogin).toHaveBeenCalledWith('saranteja@leashguard.dev');
+    vi.useRealTimers();
   });
 });
