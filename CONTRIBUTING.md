@@ -132,6 +132,20 @@ automatically request the right reviewer.
 | 9–10 | Live Red-Team Sandbox UI; Blind Agent Mode toggle if P0/P1 are green |
 | 10–12 | Code freeze; README, architecture diagram, one-pager, license log, slides, backup video |
 
+### Extra feature assignments (v0.2)
+
+With P0 and P1 shipped, the next wave of features is assigned per member below. The full
+breakdown — what each feature does, its priority and how it is sequenced — lives in
+[docs/feature-assignments.md](docs/feature-assignments.md).
+
+| Member | Extra features | Primary files |
+| --- | --- | --- |
+| **Rohith** | Paraphrase-resilient canary scanner, encoded-alias decoder before R4, taint-aware escalation tuning, Postgres audit adapter, signed contracts | `backend/firewall.py`, `backend/audit.py`, `backend/schemas.py` |
+| **Mano** | Wire Blind Agent Mode end to end, new mutating tools (`archive_email`, `forward_email`), SSE run stream, session/contract history, MCP transport | `backend/agent.py`, `backend/tools.py`, `backend/main.py` |
+| **Sukumar** | Two-email split-payload demo, three new attack classes, AgentDojo comparability run, per-class ASR charts, CI ASR regression gate | `eval/attacks.json`, `eval/run_eval.py`, `data/seed_data.py` |
+| **Saranteja & Sanjjith** | Blind Mode toggle + token visualizer, Attack Trail filters & argument inspector, approval inbox, audit CSV export, latency sparkline | `frontend/src/*` |
+| **Vijayan** | CI matrix + nightly eval, Postgres compose profile, release automation & SBOM, updated deck and demo video | `docker-compose.yml`, `.github/`, `docs/` |
+
 ---
 
 ## 4. What to work on

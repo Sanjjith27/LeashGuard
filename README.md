@@ -230,6 +230,7 @@ The Benchmark dashboard reads the same report through `GET /api/metrics`.
 - [Architecture](docs/architecture.md) — control plane vs. data plane, taint lattice, component map
 - [Threat model](docs/threat-model.md) — assets, principals, attacker capabilities, non-goals
 - [Roadmap](docs/ROADMAP.md) — P0 / P1 / P2 milestones
+- [Feature assignments](docs/feature-assignments.md) — the next wave of features per team role
 - [Contributing](CONTRIBUTING.md) — branching model and the five-member execution plan
 - [Security policy](SECURITY.md) — responsible disclosure
 - [Code of conduct](CODE_OF_CONDUCT.md)
@@ -249,6 +250,9 @@ Team roles in the five-member plan (see [CONTRIBUTING.md](CONTRIBUTING.md) for t
 | 3 | Red Team & Evaluation | Sukumar | [@sukumar](https://github.com/sukumar) | `data/seed_data.py`, `eval/run_eval.py`, `eval/attacks.json` |
 | 4 | Frontend & Attack Trail | Saranteja & Sanjjith | [@saran](https://github.com/saran), [@Sanjjith27](https://github.com/Sanjjith27) | `frontend/src/*`, Tailwind theme |
 | 5 | DevOps, QA & Pitch | Vijayan | [@vijayan](https://github.com/vijayan) | `docker-compose.yml`, `README.md`, `docs/`, deployment, demo video |
+
+Each role also carries a set of extra v0.2 feature assignments — see the
+[feature assignment map](docs/feature-assignments.md).
 
 ## Attribution
 
