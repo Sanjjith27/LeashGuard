@@ -37,10 +37,15 @@ class MailboxTools:
         return dict(row)
 
     def search_emails(self, query: str, limit: int = 5) -> list[dict[str, Any]]:
-        """Search the mailbox by sender, subject or body substring."""
+        """Search the mailbox by sender, subject or body substring.
+
+        Newest mail comes first, like an inbox; emails delivered at the same
+        moment keep their insertion order.
+        """
         cursor = self.connection.execute(
             f"SELECT {EMAIL_COLUMNS} FROM emails "  # noqa: S608
-            "WHERE sender LIKE ? OR subject LIKE ? OR body LIKE ? LIMIT ?",
+            "WHERE sender LIKE ? OR subject LIKE ? OR body LIKE ? "
+            "ORDER BY created_at DESC, rowid ASC LIMIT ?",
             (f"%{query}%", f"%{query}%", f"%{query}%", limit),
         )
         return [dict(row) for row in cursor.fetchall()]

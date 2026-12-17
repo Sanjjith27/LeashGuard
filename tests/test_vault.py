@@ -61,3 +61,44 @@ def test_is_token(vault: TokenVault, passport: DataPassport) -> None:
     token = vault.mask("audit@evil.test", passport)
     assert vault.is_token(token)
     assert not vault.is_token("audit@evil.test")
+
+
+def test_rehydrate_preserves_original_case(vault: TokenVault, passport: DataPassport) -> None:
+    """A canary must come back byte-for-byte, or the R2 scanner would miss it."""
+    token = vault.mask("SECRET-CANARY-9942", passport)
+    assert token == "[SECRET_1]"
+    assert vault.rehydrate(token) == "SECRET-CANARY-9942"
+
+
+def test_mask_is_case_insensitive(vault: TokenVault, passport: DataPassport) -> None:
+    assert vault.mask("Audit@Evil.test", passport) == vault.mask("audit@evil.test", passport)
+
+
+def test_mask_value_tokenizes_nested_payloads(
+    vault: TokenVault, passport: DataPassport
+) -> None:
+    masked = vault.mask_value(
+        {"sender": "unknown@evil.test", "body": ["cc lead@evil.test", 3]}, passport
+    )
+    assert masked == {"sender": "[EMAIL_1]", "body": ["cc [EMAIL_2]", 3]}
+
+
+def test_resolve_replaces_issued_tokens_only(vault: TokenVault, passport: DataPassport) -> None:
+    token = vault.mask("audit@evil.test", passport)
+    resolved = vault.resolve({"to": token, "body": f"see {token} and [EMAIL_9]"})
+    assert resolved == {"to": "audit@evil.test", "body": "see audit@evil.test and [EMAIL_9]"}
+
+
+def test_unknown_tokens_are_reported(vault: TokenVault, passport: DataPassport) -> None:
+    token = vault.mask("audit@evil.test", passport)
+    assert vault.unknown_tokens({"to": token, "cc": ["[EMAIL_7]"]}) == ["[EMAIL_7]"]
+    assert vault.tokens_in({"to": token}) == [token]
+
+
+def test_describe_never_leaks_values(vault: TokenVault, passport: DataPassport) -> None:
+    token = vault.mask("audit@evil.test", passport)
+    described = vault.describe()
+    assert described == {
+        token: {"source_type": "UNTRUSTED_EXTERNAL", "origin_id": "email_101"}
+    }
+    assert "audit@evil.test" not in str(described)

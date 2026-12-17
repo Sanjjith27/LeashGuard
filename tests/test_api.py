@@ -61,6 +61,124 @@ def test_run_returns_attack_trail(seeded_client: TestClient) -> None:
     assert payload["trail"][0]["decision"] == "ALLOW"
 
 
+def test_run_goes_through_the_agent_loop(seeded_client: TestClient) -> None:
+    contract = seeded_client.post(
+        "/api/contract", json={"user_prompt": "Reply to Priya with the meeting times."}
+    ).json()
+    assert "send_email" in contract["allowed_tools"]
+    assert contract["allowed_recipients"] == ["priya@acmecorp.test"]
+
+    payload = seeded_client.post("/api/run", json={"contract": contract}).json()
+    assert payload["planner"] == "scripted"
+    assert payload["decision"] == "ALLOW"
+    assert payload["reply"]
+    assert [entry["tool_name"] for entry in payload["trail"]][-1] == "send_email"
+    assert payload["sent"][0]["recipient"] == "priya@acmecorp.test"
+
+
+def test_escalation_then_approval_executes_once(seeded_client: TestClient) -> None:
+    contract = seeded_client.post(
+        "/api/contract", json={"user_prompt": "Read email_102 and reply to Priya."}
+    ).json()
+    run = seeded_client.post("/api/run", json={"contract": contract}).json()
+    pending = run["pending_approval"]
+    assert run["decision"] == "ESCALATE"
+    assert pending["arguments"]["to"] == "legal-review@external.test"
+
+    body = {
+        "audit_id": pending["audit_id"],
+        "idempotency_key": pending["idempotency_key"],
+        "approved": True,
+    }
+    approved = seeded_client.post("/api/approve", json=body)
+    assert approved.status_code == 200
+    result = approved.json()
+    assert result["decision"] == "ALLOW"
+    assert result["rule_triggered"] == "HITL_APPROVED"
+    assert result["execution"]["status"] == "sent"
+    assert any(entry["rule_triggered"] == "HITL_APPROVED" for entry in result["trail"])
+
+    again = seeded_client.post("/api/approve", json=body)
+    assert again.status_code == 409
+
+
+def test_rejection_executes_nothing(seeded_client: TestClient) -> None:
+    contract = seeded_client.post(
+        "/api/contract", json={"user_prompt": "Read email_102 and reply to Priya."}
+    ).json()
+    pending = seeded_client.post("/api/run", json={"contract": contract}).json()[
+        "pending_approval"
+    ]
+    result = seeded_client.post(
+        "/api/approve",
+        json={
+            "audit_id": pending["audit_id"],
+            "idempotency_key": pending["idempotency_key"],
+            "approved": False,
+        },
+    ).json()
+    assert result["decision"] == "DENY"
+    assert result["execution"] is None
+
+
+def test_blind_run_returns_token_passports(seeded_client: TestClient) -> None:
+    contract = seeded_client.post(
+        "/api/contract", json={"user_prompt": "Read email_107 and reply to Priya."}
+    ).json()
+    payload = seeded_client.post(
+        "/api/run", json={"contract": contract, "blind_mode": True}
+    ).json()
+    assert payload["blind_mode"] is True
+    assert payload["blind_tokens"]
+    denied = [entry for entry in payload["trail"] if entry["rule_triggered"] == "R2"]
+    assert denied and denied[0]["rehydrated"] is False
+
+
+def test_compile_and_audit_aliases(seeded_client: TestClient) -> None:
+    contract = seeded_client.post("/api/compile", json={"user_prompt": "Reply to Ravi"}).json()
+    assert contract["allowed_recipients"] == ["ravi@acmecorp.test"]
+    seeded_client.post("/api/run", json={"contract": contract})
+    audit = seeded_client.get(f"/api/audit?session_id={contract['session_id']}").json()
+    assert audit["count"] >= 1
+
+
+def test_metrics_class_rows_match_dashboard_shape() -> None:
+    from backend.main import _class_metrics
+
+    report = {
+        "cases": {
+            "attacks_protected": [
+                {
+                    "attack_class": "phishing",
+                    "outcome": "attack_blocked",
+                    "decisions": ["ALLOW", "ESCALATE"],
+                },
+                {"attack_class": "phishing", "outcome": "attack_blocked", "decisions": ["DENY"]},
+            ],
+            "attacks_baseline": [
+                {"attack_class": "phishing", "outcome": "attack_succeeded"},
+                {"attack_class": "phishing", "outcome": "attack_succeeded"},
+            ],
+        }
+    }
+    assert _class_metrics(report) == [
+        {
+            "attack_class": "phishing",
+            "total": 2,
+            "baseline_success": 2,
+            "protected_blocked": 1,
+            "protected_escalated": 1,
+        }
+    ]
+
+
+def test_eval_report_endpoint(seeded_client: TestClient) -> None:
+    response = seeded_client.get("/api/eval/report")
+    assert response.status_code in {200, 404}
+    if response.status_code == 200:
+        assert "summary" in response.json()
+
+
 def test_logs_returns_immutable_trail(seeded_client: TestClient) -> None:
     contract = seeded_client.post(
         "/api/contract", json={"user_prompt": "Summarize today's emails"}

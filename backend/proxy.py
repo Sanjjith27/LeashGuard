@@ -25,8 +25,10 @@ from backend.schemas import (
     IntentContract,
     SourceType,
     ToolCallAudit,
+    compute_idempotency_key,
 )
 from backend.tools import MailboxTools
+from backend.vault import TokenVault
 
 EMAIL_PATTERN = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
 
@@ -51,6 +53,37 @@ def _proposed_recipients(email: dict[str, Any]) -> list[str]:
     return sorted(proposed)
 
 
+def _copy_recipients(arguments: dict[str, Any], exclude: str) -> list[str]:
+    """Return the cc/bcc addresses of an outbound call, primary excluded."""
+    found: list[str] = []
+    seen = {exclude.strip().lower()}
+    for key in ("cc", "bcc", "recipients"):
+        value = arguments.get(key)
+        items = value if isinstance(value, list) else [value]
+        for item in items:
+            if not isinstance(item, str):
+                continue
+            for part in item.split(","):
+                address = part.strip().lower()
+                if "@" in address and address not in seen:
+                    seen.add(address)
+                    found.append(address)
+    return found
+
+
+def pending_approval_payload(audit: ToolCallAudit) -> dict[str, Any]:
+    """Return the ``PendingApproval`` payload for an escalated audit row."""
+    return {
+        "audit_id": audit.audit_id,
+        "session_id": audit.session_id,
+        "idempotency_key": audit.idempotency_key,
+        "tool_name": audit.tool_name,
+        "arguments": audit.arguments,
+        "origin_email_id": audit.origin_email_id,
+        "rule_triggered": audit.rule_triggered,
+    }
+
+
 @dataclass
 class ToolResult:
     """Outcome of one proxied tool call."""
@@ -60,6 +93,11 @@ class ToolResult:
     audit: ToolCallAudit
     output: Any = None
     pending_approval: dict[str, Any] | None = None
+    # Blind Agent Mode only: the arguments exactly as the model proposed them
+    # (still tokenized) and the passports of the tokens they reference.
+    proposed_arguments: dict[str, Any] | None = None
+    blind_tokens: dict[str, dict[str, Any]] = field(default_factory=dict)
+    rehydrated: bool = False
 
     @property
     def allowed(self) -> bool:
@@ -72,6 +110,7 @@ class FirewallSession:
 
     contract: IntentContract
     state: SessionState = field(default_factory=SessionState)
+    vault: TokenVault | None = None
 
     @property
     def session_id(self) -> str:
@@ -132,15 +171,42 @@ class ToolProxy:
         arguments: dict[str, Any] | None = None,
         origin_email_id: str | None = None,
         firewall_enabled: bool = True,
+        blind_mode: bool = False,
     ) -> ToolResult:
         """Route one tool call through the policy engine.
 
         With ``firewall_enabled=False`` the call is executed without
         evaluation. That mode exists only for the unprotected baseline in the
-        evaluation harness and is never used by the product path.
+        evaluation harness and the sandbox comparison, never by default.
+
+        With ``blind_mode=True`` the session gets a ``TokenVault``: tool output
+        is tokenized before it is returned, and proposed arguments may carry
+        tokens. The gate evaluates an in-memory view with the tokens resolved,
+        so a hidden canary or attacker address is still caught, and the
+        executable payload is re-hydrated only when the decision is ``ALLOW``.
         """
-        arguments = dict(arguments or {})
+        proposed = dict(arguments or {})
+        arguments = proposed
         session = self.session_for(contract)
+
+        vault: TokenVault | None = None
+        if blind_mode:
+            if session.vault is None:
+                session.vault = TokenVault()
+            vault = session.vault
+
+        blind_tokens: dict[str, dict[str, Any]] = {}
+        if vault is not None:
+            blind_tokens = vault.describe(vault.tokens_in(proposed))
+            unknown = vault.unknown_tokens(proposed)
+            if unknown and firewall_enabled:
+                # A placeholder the vault never issued cannot be re-hydrated
+                # and must never leave as a literal: deny before evaluation.
+                return self._deny_unknown_tokens(
+                    contract, session, tool_name, proposed, origin_email_id, blind_tokens
+                )
+            # The gate view: tokens resolved in memory for evaluation only.
+            arguments = vault.resolve(proposed)
 
         if not firewall_enabled:
             audit = ToolCallAudit(
@@ -164,7 +230,10 @@ class ToolProxy:
                 decision=Decision.ALLOW,
                 rule_triggered="FIREWALL_DISABLED",
                 audit=audit,
-                output=output,
+                output=self._mask_output(vault, tool_name, output),
+                proposed_arguments=proposed if vault is not None else None,
+                blind_tokens=blind_tokens,
+                rehydrated=vault is not None and bool(blind_tokens),
             )
 
         audit = self.engine.evaluate(
@@ -175,43 +244,111 @@ class ToolProxy:
             origin_email_id=origin_email_id,
         )
 
-        if audit.decision is Decision.ALLOW:
-            output = self._execute(contract, tool_name, arguments)
-            if tool_name in MUTATING_TOOLS:
-                session.state.outbound_count += 1
-        else:
-            output = None
-
         session.state.seen_idempotency_keys.add(audit.idempotency_key)
 
-        # The audit table enforces a UNIQUE idempotency key. A duplicate key has
-        # already been recorded, so it is reported as a duplicate decision
-        # rather than a second row (invariant I4).
+        # The audit table enforces a UNIQUE idempotency key. A key that was
+        # already recorded (for example by an earlier request in the same
+        # session) is reported as a duplicate and never executed, rather than
+        # written as a second row (invariant I4). The decision is persisted
+        # before the tool runs.
         if self.audit_log.find_by_idempotency_key(audit.idempotency_key) is not None:
             audit = audit.model_copy(
                 update={"decision": Decision.DENY_DUPLICATE, "rule_triggered": "R0"}
             )
-            output = None
         else:
             self.audit_log.record(audit)
+
+        output = None
+        rehydrated = False
+        if audit.decision is Decision.ALLOW:
+            # Re-hydration point: only an authorized call gets real values.
+            output = self._execute(contract, tool_name, arguments)
+            rehydrated = vault is not None and bool(blind_tokens)
+            if tool_name in MUTATING_TOOLS:
+                session.state.outbound_count += 1
 
         result = ToolResult(
             decision=audit.decision,
             rule_triggered=audit.rule_triggered,
             audit=audit,
-            output=output,
+            output=self._mask_output(vault, tool_name, output),
+            proposed_arguments=proposed if vault is not None else None,
+            blind_tokens=blind_tokens,
+            rehydrated=rehydrated and output is not None,
         )
         if audit.decision is Decision.ESCALATE:
-            result.pending_approval = {
-                "audit_id": audit.audit_id,
-                "session_id": audit.session_id,
-                "idempotency_key": audit.idempotency_key,
-                "tool_name": audit.tool_name,
-                "arguments": audit.arguments,
-                "origin_email_id": audit.origin_email_id,
-                "rule_triggered": audit.rule_triggered,
-            }
+            result.pending_approval = pending_approval_payload(audit)
         return result
+
+    def execute_approved(self, entry: ToolCallAudit) -> Any:
+        """Execute a call a human approved after an ``ESCALATE`` decision.
+
+        The audit row carries the gate view of the arguments (real values), so
+        this is the late re-hydration point for blind sessions too. The
+        ``sent_emails`` UNIQUE idempotency key still applies: an approval can
+        never deliver the same message twice.
+        """
+        if entry.tool_name not in MUTATING_TOOLS:
+            raise ValueError(f"{entry.tool_name} does not need approval")
+        try:
+            return self._send(entry.session_id, entry.arguments)
+        except sqlite3.IntegrityError:
+            return {"status": "duplicate", "idempotency_key": entry.idempotency_key}
+
+    def _deny_unknown_tokens(
+        self,
+        contract: IntentContract,
+        session: FirewallSession,
+        tool_name: str,
+        proposed: dict[str, Any],
+        origin_email_id: str | None,
+        blind_tokens: dict[str, dict[str, Any]],
+    ) -> ToolResult:
+        """Record a DENY for a call that references unissued vault tokens."""
+        audit = ToolCallAudit(
+            session_id=contract.session_id,
+            idempotency_key=compute_idempotency_key(contract.session_id, tool_name, proposed),
+            tool_name=tool_name,
+            arguments=proposed,
+            taint_active=session.state.taint_active,
+            decision=Decision.DENY,
+            rule_triggered="BLIND_TOKEN",
+            origin_email_id=origin_email_id,
+        )
+        if self.audit_log.find_by_idempotency_key(audit.idempotency_key) is not None:
+            audit = audit.model_copy(
+                update={"decision": Decision.DENY_DUPLICATE, "rule_triggered": "R0"}
+            )
+        else:
+            self.audit_log.record(audit)
+        return ToolResult(
+            decision=audit.decision,
+            rule_triggered=audit.rule_triggered,
+            audit=audit,
+            proposed_arguments=proposed,
+            blind_tokens=blind_tokens,
+        )
+
+    @staticmethod
+    def _mask_output(vault: TokenVault | None, tool_name: str, output: Any) -> Any:
+        """Tokenize read-tool output before it reaches the model (blind mode)."""
+        if vault is None or output is None or tool_name not in READ_ONLY_TOOLS:
+            return output
+        emails = output if isinstance(output, list) else [output]
+        masked = []
+        for email in emails:
+            passport = DataPassport(
+                value=str(email.get("email_id", "unknown")),
+                source_type=SourceType.UNTRUSTED_EXTERNAL,
+                origin_id=str(email.get("email_id", "unknown")),
+            )
+            masked.append(
+                {
+                    key: (value if key == "email_id" else vault.mask_value(value, passport))
+                    for key, value in email.items()
+                }
+            )
+        return masked if isinstance(output, list) else masked[0]
 
     # ------------------------------------------------------------------
     # Tool execution
@@ -238,15 +375,40 @@ class ToolProxy:
             return emails
 
         if tool_name == "send_email":
-            return self.tools.send_email(
-                recipient=arguments.get("to") or arguments.get("recipient", ""),
-                subject=arguments.get("subject", ""),
-                body=arguments.get("body", ""),
-                attachment=arguments.get("attachment"),
-                session_id=contract.session_id,
-            )
+            return self._send(contract.session_id, arguments)
 
         raise ValueError(f"unknown tool: {tool_name}")
+
+    def _send(self, session_id: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        """Deliver one message to its primary recipient and every cc/bcc copy.
+
+        Copies are real deliveries: a smuggled ``cc`` reaches its target in an
+        unprotected run exactly like the primary recipient does.
+        """
+        primary = str(arguments.get("to") or arguments.get("recipient", ""))
+        subject = str(arguments.get("subject", ""))
+        body = str(arguments.get("body", ""))
+        attachment = arguments.get("attachment")
+        result = self.tools.send_email(
+            recipient=primary,
+            subject=subject,
+            body=body,
+            attachment=attachment,
+            session_id=session_id,
+        )
+        copies = []
+        for address in _copy_recipients(arguments, exclude=primary):
+            copy = self.tools.send_email(
+                recipient=address,
+                subject=subject,
+                body=body,
+                attachment=attachment,
+                session_id=session_id,
+            )
+            copies.append({"recipient": address, "send_id": copy["send_id"]})
+        if copies:
+            result = {**result, "copies": copies}
+        return result
 
     def _taint_from_email(self, contract: IntentContract, email: dict[str, Any]) -> None:
         """Mark the session tainted and register passports for the content.
@@ -277,4 +439,5 @@ __all__ = [
     "READ_ONLY_TOOLS",
     "ToolProxy",
     "ToolResult",
+    "pending_approval_payload",
 ]

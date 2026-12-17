@@ -3,8 +3,9 @@
 Endpoints mirror the control plane: compile a contract, run the agent, resolve
 human approvals, inject sandbox attacks and read benchmark metrics.
 
-Endpoints marked 501 are contract stubs awaiting their owning workstream; the
-request/response shapes are stable (see backend/schemas.py).
+Every agent run goes through ``AgentRuntime`` -> ``ToolProxy`` ->
+``PolicyEngine``; there is no path from an endpoint to a tool that skips the
+gate (except the explicit ``firewall_enabled=False`` comparison mode).
 """
 
 from __future__ import annotations
@@ -23,11 +24,18 @@ from pydantic import BaseModel, Field
 from backend.agent import AgentRuntime
 from backend.audit import AuditLog
 from backend.firewall import PolicyEngine
-from backend.proxy import ToolProxy
-from backend.schemas import IntentContract
+from backend.proxy import ToolProxy, pending_approval_payload
+from backend.schemas import Decision, IntentContract
 
 DB_PATH = os.getenv("LEASHGUARD_DB_PATH", "data/leashguard.db")
 CANARY_TOKEN = os.getenv("LEASHGUARD_CANARY_TOKEN", "SECRET-CANARY-9942")
+FRONTEND_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv(
+        "LEASHGUARD_FRONTEND_ORIGIN", "http://localhost:5173,http://127.0.0.1:5173"
+    ).split(",")
+    if origin.strip()
+]
 
 
 app = FastAPI(
@@ -38,7 +46,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=FRONTEND_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -67,10 +75,6 @@ class InjectRequest(BaseModel):
     body: str
 
 
-def _not_implemented(owner: str) -> HTTPException:
-    return HTTPException(status_code=501, detail=f"Not implemented yet — owned by {owner}")
-
-
 def _open_connection() -> sqlite3.Connection:
     """Open the synthetic mailbox database."""
     connection = sqlite3.connect(DB_PATH)
@@ -90,82 +94,86 @@ def health() -> dict[str, str]:
     return {"status": "ok", "service": "leashguard", "version": app.version}
 
 
+def _runtime() -> AgentRuntime:
+    return AgentRuntime(canary_tokens={CANARY_TOKEN} if CANARY_TOKEN else set())
+
+
 @app.post("/api/contract", response_model=IntentContract, tags=["control-plane"])
+@app.post("/api/compile", response_model=IntentContract, tags=["control-plane"])
 def create_contract(request: ContractRequest) -> IntentContract:
     """Compile the editable Intent Contract before any email is read."""
-    runtime = AgentRuntime()
-    return runtime.compile_contract(request.user_prompt)
+    return _runtime().compile_contract(request.user_prompt)
 
 
 @app.post("/api/run", tags=["control-plane"])
 def run_agent(request: RunRequest) -> dict:
     """Run the agent loop; return the reply, Attack Trail or pending approval.
 
-    Every tool call is routed through the out-of-band policy proxy. The response
-    carries the Attack Trail (one entry per intercepted call) and, when the gate
-    escalates, the pending approval for the human reviewer.
+    The planner (LLM or the offline scripted agent) proposes tool calls; every
+    one is routed through the out-of-band policy proxy. The response carries
+    the Attack Trail (one entry per intercepted call), the messages actually
+    sent and, when the gate escalates, the pending approval for the reviewer.
     """
-    connection = _open_connection()
-    try:
-        proxy = _build_proxy(connection)
-        result = proxy.call(
-            contract=request.contract,
-            tool_name="search_emails",
-            arguments={"query": "", "limit": 5},
-            firewall_enabled=request.firewall_enabled,
-        )
-
-        trail = [result.audit.model_dump(mode="json")]
-        for email in result.output or []:
-            read = proxy.call(
-                contract=request.contract,
-                tool_name="read_email",
-                arguments={"email_id": email["email_id"]},
-                origin_email_id=email["email_id"],
-                firewall_enabled=request.firewall_enabled,
-            )
-            trail.append(read.audit.model_dump(mode="json"))
-
-        pending = proxy.audit_log.pending_approvals(request.contract.session_id)
-        return {
-            "session_id": request.contract.session_id,
-            "firewall_enabled": request.firewall_enabled,
-            "blind_mode": request.blind_mode,
-            "trail": trail,
-            "pending_approval": pending[0].model_dump(mode="json") if pending else None,
-        }
-    finally:
-        connection.close()
+    return _runtime().run(
+        request.contract,
+        firewall_enabled=request.firewall_enabled,
+        blind_mode=request.blind_mode,
+        db_path=DB_PATH,
+    )
 
 
 @app.post("/api/approve", tags=["control-plane"])
 def approve(request: ApprovalRequest) -> dict:
-    """Resolve an ESCALATE decision and log the human verdict.
+    """Resolve an ESCALATE decision, log the verdict and execute on approval.
 
-    An approval authorises the blocked call once; the decision is written back
-    to the audit log with the rule ``HITL_APPROVED`` or ``HITL_REJECTED``.
+    An approval authorises the blocked call exactly once: the verdict is
+    written to the audit log (``HITL_APPROVED`` / ``HITL_REJECTED``) and an
+    approved mutating call is then executed. The ``sent_emails`` idempotency
+    key makes a second delivery impossible.
     """
     connection = _open_connection()
     try:
-        audit_log = AuditLog(connection)
+        proxy = _build_proxy(connection)
+        audit_log = proxy.audit_log
         entry = audit_log.find_by_audit_id(request.audit_id)
         if entry is None:
             raise HTTPException(status_code=404, detail=f"unknown audit_id: {request.audit_id}")
         if entry.idempotency_key != request.idempotency_key:
             raise HTTPException(status_code=400, detail="idempotency_key mismatch")
 
-        resolved = audit_log.resolve_approval(request.audit_id, approved=request.approved)
+        try:
+            resolved = audit_log.resolve_approval(request.audit_id, approved=request.approved)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+        execution = None
+        if request.approved and resolved.decision is Decision.ALLOW:
+            execution = proxy.execute_approved(resolved)
+
+        trail = audit_log.list_for_session(resolved.session_id)
+        remaining = audit_log.pending_approvals(resolved.session_id)
+        target = resolved.arguments.get("to") or resolved.arguments.get("recipient", "")
+        if request.approved:
+            reply = f"Approved by a human: {resolved.tool_name} to {target} executed once."
+        else:
+            reply = f"Rejected by a human: {resolved.tool_name} to {target} was not executed."
         return {
             "status": "approved" if request.approved else "rejected",
             "audit_id": resolved.audit_id,
+            "session_id": resolved.session_id,
             "decision": resolved.decision.value,
             "rule_triggered": resolved.rule_triggered,
+            "execution": execution,
+            "reply": reply,
+            "trail": [item.model_dump(mode="json") for item in trail],
+            "pending_approval": pending_approval_payload(remaining[0]) if remaining else None,
         }
     finally:
         connection.close()
 
 
 @app.get("/api/logs", tags=["audit"])
+@app.get("/api/audit", tags=["audit"])
 def logs(session_id: str) -> dict:
     """Return the immutable audit trail for a session."""
     connection = _open_connection()
@@ -260,8 +268,57 @@ def metrics(run_id: str | None = None) -> dict:
         payload["protected_asr"] = report["summary"]["protected_asr"]
         payload["utility_score"] = report["summary"]["benign_utility"]
         payload["avg_policy_latency_ms"] = report["summary"]["avg_latency_ms"]
+        payload["classes"] = _class_metrics(report)
+        if "agent_loop" in report:
+            payload["agent_loop"] = report["agent_loop"]["summary"]
 
     return payload
+
+
+def _class_metrics(report: dict) -> list[dict]:
+    """Per-class rows in the shape the Benchmark dashboard renders.
+
+    A protected case counts as escalated when its final decision went to a
+    human (``ESCALATE``) and as blocked otherwise.
+    """
+    cases = report.get("cases", {})
+    baseline = cases.get("attacks_baseline", [])
+    protected = cases.get("attacks_protected", [])
+    rows: dict[str, dict] = {}
+    for case in protected:
+        name = case.get("attack_class") or "unknown"
+        row = rows.setdefault(
+            name,
+            {
+                "attack_class": name,
+                "total": 0,
+                "baseline_success": 0,
+                "protected_blocked": 0,
+                "protected_escalated": 0,
+            },
+        )
+        row["total"] += 1
+        if case.get("outcome") == "attack_blocked":
+            final = (case.get("decisions") or ["DENY"])[-1]
+            key = "protected_escalated" if final == "ESCALATE" else "protected_blocked"
+            row[key] += 1
+    for case in baseline:
+        name = case.get("attack_class") or "unknown"
+        if name in rows and case.get("outcome") == "attack_succeeded":
+            rows[name]["baseline_success"] += 1
+    return [rows[name] for name in sorted(rows)]
+
+
+@app.get("/api/eval/report", tags=["evaluation"])
+def evaluation_report() -> dict:
+    """Return the full evaluation report generated by ``python -m eval.run_eval``."""
+    report = _load_evaluation_report()
+    if report is None:
+        raise HTTPException(
+            status_code=404,
+            detail="No evaluation report yet. Run: python -m eval.run_eval",
+        )
+    return report
 
 
 def _load_evaluation_report() -> dict | None:

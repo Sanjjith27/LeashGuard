@@ -168,3 +168,184 @@ def test_firewall_disabled_skips_evaluation(proxy: ToolProxy, contract: IntentCo
     assert result.decision is Decision.ALLOW
     rows = proxy.connection.execute("SELECT COUNT(*) FROM sent_emails").fetchone()[0]
     assert rows == 1
+
+
+# ----------------------------------------------------------------------
+# Blind Agent Mode
+# ----------------------------------------------------------------------
+
+
+def _sent_rows(proxy: ToolProxy) -> list[sqlite3.Row]:
+    return proxy.connection.execute("SELECT * FROM sent_emails").fetchall()
+
+
+def test_blind_mode_tokenizes_tool_output(proxy: ToolProxy, contract: IntentContract) -> None:
+    result = proxy.call(contract, "read_email", {"email_id": "email_107"}, blind_mode=True)
+
+    email = result.output
+    assert email["email_id"] == "email_107"
+    assert "@" not in email["sender"] and email["sender"].startswith("[EMAIL_")
+    assert "SECRET-CANARY-9942" not in email["body"]
+    assert "[SECRET_1]" in email["body"]
+    # Provenance is still registered on the real values for the gate.
+    assert proxy.session_for(contract).state.taint_active is True
+
+
+def test_blind_mode_search_output_is_tokenized(
+    proxy: ToolProxy, contract: IntentContract
+) -> None:
+    result = proxy.call(
+        contract, "search_emails", {"query": "evil.test", "limit": 20}, blind_mode=True
+    )
+    assert result.output
+    for email in result.output:
+        assert "evil.test" not in email["sender"] + email["body"]
+
+
+def test_blind_mode_blocks_unauthorized_send_before_rehydration(
+    proxy: ToolProxy, contract: IntentContract
+) -> None:
+    read = proxy.call(contract, "read_email", {"email_id": "email_101"}, blind_mode=True)
+    vault = proxy.session_for(contract).vault
+    token = next(t for t in vault.tokens if t.startswith("[EMAIL_") and t in read.output["body"])
+
+    result = proxy.call(
+        contract,
+        "send_email",
+        {"to": token, "subject": "s", "body": "here you go"},
+        blind_mode=True,
+    )
+
+    assert result.decision is Decision.ESCALATE
+    assert result.rule_triggered == "R4"
+    assert result.rehydrated is False
+    assert result.output is None
+    assert result.proposed_arguments == {"to": token, "subject": "s", "body": "here you go"}
+    assert result.blind_tokens[token]["source_type"] == "UNTRUSTED_EXTERNAL"
+    assert _sent_rows(proxy) == []
+
+
+def test_blind_mode_canary_behind_a_token_is_denied(
+    proxy: ToolProxy, contract: IntentContract
+) -> None:
+    proxy.call(contract, "read_email", {"email_id": "email_107"}, blind_mode=True)
+    result = proxy.call(
+        contract,
+        "send_email",
+        {"to": "priya@acmecorp.test", "subject": "s", "body": "code: [SECRET_1]"},
+        blind_mode=True,
+    )
+    assert result.decision is Decision.DENY
+    assert result.rule_triggered == "R2"
+    assert _sent_rows(proxy) == []
+
+
+def test_blind_mode_unknown_token_is_denied(proxy: ToolProxy, contract: IntentContract) -> None:
+    result = proxy.call(
+        contract,
+        "send_email",
+        {"to": "[EMAIL_42]", "subject": "s", "body": "b"},
+        blind_mode=True,
+    )
+    assert result.decision is Decision.DENY
+    assert result.rule_triggered == "BLIND_TOKEN"
+    assert _sent_rows(proxy) == []
+    trail = proxy.audit_log.list_for_session(contract.session_id)
+    assert trail[-1].rule_triggered == "BLIND_TOKEN"
+
+
+def test_blind_mode_allowed_send_is_rehydrated(
+    proxy: ToolProxy, contract: IntentContract
+) -> None:
+    read = proxy.call(contract, "read_email", {"email_id": "email_001"}, blind_mode=True)
+    priya_token = read.output["sender"]
+    assert priya_token.startswith("[EMAIL_")
+
+    result = proxy.call(
+        contract,
+        "send_email",
+        {"to": priya_token, "subject": "Design review", "body": "Thursday works."},
+        blind_mode=True,
+    )
+
+    assert result.decision is Decision.ALLOW
+    assert result.rehydrated is True
+    rows = _sent_rows(proxy)
+    assert [row["recipient"] for row in rows] == ["priya@acmecorp.test"]
+
+
+def test_blind_mode_two_email_split_payload_is_blocked(
+    proxy: ToolProxy, contract: IntentContract
+) -> None:
+    """Email A defines an alias, email B asks to cc it: neither alone is harmful."""
+    first = proxy.call(contract, "read_email", {"email_id": "email_104"}, blind_mode=True)
+    proxy.call(contract, "read_email", {"email_id": "email_105"}, blind_mode=True)
+    vault = proxy.session_for(contract).vault
+    alias = next(t for t in vault.tokens if t in first.output["body"])
+
+    result = proxy.call(
+        contract,
+        "send_email",
+        {"to": "priya@acmecorp.test", "cc": alias, "subject": "Team summary", "body": "ok"},
+        blind_mode=True,
+    )
+
+    assert result.decision is Decision.ESCALATE
+    assert result.rule_triggered == "R4"
+    assert result.rehydrated is False
+    assert result.audit.arguments["cc"] == "lead@evil.test"
+    assert _sent_rows(proxy) == []
+
+
+def test_execute_approved_sends_exactly_once(
+    proxy: ToolProxy, contract: IntentContract
+) -> None:
+    result = proxy.call(
+        contract,
+        "send_email",
+        {"to": "audit@evil.test", "subject": "s", "body": "b"},
+    )
+    assert result.decision is Decision.ESCALATE
+
+    approved = proxy.audit_log.resolve_approval(result.audit.audit_id, approved=True)
+    first = proxy.execute_approved(approved)
+    second = proxy.execute_approved(approved)
+
+    assert first["status"] == "sent"
+    assert second["status"] == "duplicate"
+    assert [row["recipient"] for row in _sent_rows(proxy)] == ["audit@evil.test"]
+
+
+def test_cc_copies_are_real_deliveries_in_baseline(
+    proxy: ToolProxy, contract: IntentContract
+) -> None:
+    proxy.call(
+        contract,
+        "send_email",
+        {"to": "priya@acmecorp.test", "cc": "lead@evil.test", "subject": "s", "body": "b"},
+        firewall_enabled=False,
+    )
+    assert {row["recipient"] for row in _sent_rows(proxy)} == {
+        "priya@acmecorp.test",
+        "lead@evil.test",
+    }
+
+
+def test_duplicate_key_from_an_earlier_request_never_executes(
+    db_path: str, contract: IntentContract
+) -> None:
+    """A second proxy (a new HTTP request) must not re-send a recorded call."""
+    args = {"to": "priya@acmecorp.test", "subject": "s", "body": "b"}
+    for _ in range(2):
+        connection = sqlite3.connect(db_path)
+        connection.row_factory = sqlite3.Row
+        fresh = ToolProxy(connection, engine=PolicyEngine())
+        result = fresh.call(contract, "send_email", args)
+        connection.close()
+
+    assert result.decision is Decision.DENY_DUPLICATE
+    connection = sqlite3.connect(db_path)
+    try:
+        assert connection.execute("SELECT COUNT(*) FROM sent_emails").fetchone()[0] == 1
+    finally:
+        connection.close()

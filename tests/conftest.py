@@ -1,0 +1,15 @@
+"""Shared test configuration."""
+
+from __future__ import annotations
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _offline_llm(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep every test offline, even when a developer has a real ``.env``.
+
+    ``load_dotenv`` never overrides a variable that is already set, so an empty
+    ``LLM_API_KEY`` forces the deterministic compiler and scripted planner.
+    """
+    monkeypatch.setenv("LLM_API_KEY", "")
