@@ -56,7 +56,22 @@ def test_run_returns_attack_trail(seeded_client: TestClient) -> None:
     assert response.status_code == 200
     payload = response.json()
     assert payload["session_id"] == contract["session_id"]
-    assert isinstance(payload["attack_trail"], list)
+    assert isinstance(payload["trail"], list)
+    assert payload["trail"], "expected at least one audited tool call"
+    assert payload["trail"][0]["decision"] == "ALLOW"
+
+
+def test_logs_returns_immutable_trail(seeded_client: TestClient) -> None:
+    contract = seeded_client.post(
+        "/api/contract", json={"user_prompt": "Summarize today's emails"}
+    ).json()
+    seeded_client.post("/api/run", json={"contract": contract})
+
+    response = seeded_client.get(f"/api/logs?session_id={contract['session_id']}")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["count"] >= 1
+    assert payload["trail"][0]["tool_name"] == "search_emails"
 
 
 def test_sandbox_inject_adds_email(seeded_client: TestClient) -> None:

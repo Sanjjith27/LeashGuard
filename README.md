@@ -153,6 +153,12 @@ Run the test suite:
 pytest
 ```
 
+See the firewall block an injection end to end:
+
+```bash
+python scripts/demo_firewall.py
+```
+
 Run with Docker:
 
 ```bash
@@ -166,6 +172,7 @@ docker compose up --build
 | `POST` | `/api/contract` | Compile an editable `IntentContract` from the trusted prompt |
 | `POST` | `/api/run` | Run the agent loop and return the reply or a pending approval |
 | `POST` | `/api/approve` | Approve or deny an `ESCALATE` decision |
+| `GET` | `/api/logs` | Return the immutable audit trail for a session |
 | `POST` | `/api/sandbox/inject` | Inject a judge-authored malicious email |
 | `GET` | `/api/metrics` | Baseline vs. protected ASR, utility and latency |
 
