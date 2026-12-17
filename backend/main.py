@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field
 
 from backend.agent import AgentRuntime
 from backend.audit import AuditLog
+from backend.auth_otp import router as otp_router
 from backend.firewall import PolicyEngine
 from backend.proxy import ToolProxy, pending_approval_payload
 from backend.schemas import Decision, IntentContract
@@ -56,6 +57,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(otp_router)
 
 
 class ContractRequest(BaseModel):
