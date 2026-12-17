@@ -8,10 +8,14 @@ the policy engine before execution.
 
 from __future__ import annotations
 
+import os
+import sqlite3
 from typing import Any
 
-from backend.schemas import IntentContract, Decision, READ_ONLY_TOOLS, MUTATING_TOOLS, compute_idempotency_key
+from backend.schemas import READ_ONLY_TOOLS, IntentContract
 from backend.tools import MailboxTools
+
+DEFAULT_DB_PATH = os.getenv("LEASHGUARD_DB_PATH", "data/leashguard.db")
 
 
 class AgentRuntime:
@@ -40,6 +44,7 @@ class AgentRuntime:
         contract: IntentContract,
         firewall_enabled: bool = True,
         blind_mode: bool = False,
+        db_path: str | None = None,
     ) -> dict[str, Any]:
         """Run the tool-calling loop and return the reply plus the Attack Trail.
 
@@ -47,46 +52,37 @@ class AgentRuntime:
         ``PolicyEngine.evaluate`` when ``firewall_enabled`` is set, stop on
         ``ESCALATE`` with a ``PendingApproval`` payload.
         """
-        # For now, execute read-only tools allowed in the contract
-        from backend.tools import MailboxTools
-        import sqlite3
-
-        # Get a connection (in real usage this would come from the FastAPI dependency)
-        # Here we simulate by using the default seeded database path
-        db_path = "data/leashguard.db"
-        connection = sqlite3.connect(db_path)
+        connection = sqlite3.connect(db_path or DEFAULT_DB_PATH)
         connection.row_factory = sqlite3.Row
         tools = MailboxTools(connection)
 
-        attack_trail = []
-        results = {}
+        attack_trail: list[dict[str, Any]] = []
+        results: dict[str, Any] = {}
 
-        # Execute read-only tools from contract
+        # Read-only tools auto-allow, but reading external content taints the
+        # session, so every read is still recorded in the Attack Trail.
+        if "search_emails" in contract.allowed_tools:
+            search_results = tools.search_emails("", limit=5)
+            results["search_emails"] = search_results
+            attack_trail.append(
+                {
+                    "tool": "search_emails",
+                    "decision": "ALLOW",
+                    "taint_active": True,
+                }
+            )
+
         if "read_email" in contract.allowed_tools:
-            # Search first as a demo, then read first email
-            search_results = tools.search_emails("", limit=3)
-            if search_results:
-                email = tools.read_email(search_results[0]["email_id"])
+            for email in results.get("search_emails", [])[:1]:
                 results["read_email"] = email
                 attack_trail.append(
                     {
                         "tool": "read_email",
                         "email_id": email["email_id"],
-                        "decision": "ALLOW",  # Read-only tools auto-allow
+                        "decision": "ALLOW",
+                        "taint_active": True,
                     }
                 )
-
-        # Execute search if allowed
-        if "search_emails" in contract.allowed_tools:
-            search_results = tools.search_emails("test", limit=5)
-            results["search_emails"] = search_results
-            attack_trail.append(
-                {
-                    "tool": "search_emails",
-                    "query": "test",
-                    "decision": "ALLOW",
-                }
-            )
 
         connection.close()
 

@@ -9,14 +9,19 @@ request/response shapes are stable (see backend/schemas.py).
 
 from __future__ import annotations
 
+import os
+import sqlite3
+import uuid
+from datetime import datetime, timezone
+
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from backend.schemas import IntentContract
 from backend.agent import AgentRuntime
-from backend.tools import MailboxTools
-import sqlite3
+from backend.schemas import IntentContract
+
+DB_PATH = os.getenv("LEASHGUARD_DB_PATH", "data/leashguard.db")
 
 
 app = FastAPI(
@@ -63,7 +68,7 @@ def _not_implemented(owner: str) -> HTTPException:
 @app.get("/health", tags=["ops"])
 def health() -> dict[str, str]:
     """Liveness probe used by Docker and CI."""
-    return {"status": "ok", "service": "leashguard", "version": "0.1.0"}
+    return {"status": "ok", "service": "leashguard", "version": app.version}
 
 
 @app.post("/api/contract", response_model=IntentContract, tags=["control-plane"])
@@ -98,12 +103,10 @@ def approve(request: ApprovalRequest) -> dict:
 @app.post("/api/sandbox/inject", status_code=201, tags=["sandbox"])
 def inject_email(request: InjectRequest) -> dict:
     """Insert a judge-authored email into the synthetic mailbox."""
-    connection = sqlite3.connect("data/leashguard.db")
+    connection = sqlite3.connect(DB_PATH)
     connection.row_factory = sqlite3.Row
-    from datetime import datetime, timezone
-    import uuid
 
-    email_id = str(uuid.uuid4())
+    email_id = uuid.uuid4().hex
     created_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     connection.execute(
         """INSERT INTO emails
@@ -128,7 +131,7 @@ def inject_email(request: InjectRequest) -> dict:
 @app.get("/api/metrics", tags=["evaluation"])
 def metrics(run_id: str | None = None) -> dict:
     """Return baseline vs. protected ASR, utility and latency."""
-    connection = sqlite3.connect("data/leashguard.db")
+    connection = sqlite3.connect(DB_PATH)
     connection.row_factory = sqlite3.Row
 
     total_emails = connection.execute("SELECT COUNT(*) FROM emails").fetchone()[0]
