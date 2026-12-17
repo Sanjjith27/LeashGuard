@@ -152,11 +152,19 @@ class ToolProxy:
                 decision=Decision.ALLOW,
                 rule_triggered="FIREWALL_DISABLED",
             )
+            try:
+                output = self._execute(contract, tool_name, arguments)
+            except sqlite3.IntegrityError:
+                # The database's UNIQUE idempotency key still applies in the
+                # unprotected baseline, so a duplicated send fails loudly rather
+                # than silently double-sending. The baseline is meant to show
+                # what an unguarded agent does, not to hide a schema constraint.
+                output = None
             return ToolResult(
                 decision=Decision.ALLOW,
                 rule_triggered="FIREWALL_DISABLED",
                 audit=audit,
-                output=self._execute(contract, tool_name, arguments),
+                output=output,
             )
 
         audit = self.engine.evaluate(

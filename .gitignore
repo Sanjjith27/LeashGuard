@@ -48,3 +48,7 @@ Thumbs.db
 !.vscode/extensions.json
 !.vscode/settings.json.example
 *.log
+
+# --- Local git worktrees (never commit nested repositories) -------------
+.worktrees/
+worktrees/
