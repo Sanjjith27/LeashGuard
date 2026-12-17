@@ -212,6 +212,12 @@ def _http_transport(
         raise LLMError(f"provider unreachable: {exc}") from exc
 
 
+# Google Gemini's OpenAI-compatible endpoint and a low-cost stable default
+# (per Google's model list: recommended for new projects).
+GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
+GEMINI_DEFAULT_MODEL = "gemini-3.5-flash-lite"
+
+
 class LLMClient:
     """Minimal OpenAI-compatible chat-completions client at temperature 0."""
 
@@ -231,7 +237,15 @@ class LLMClient:
 
     @classmethod
     def from_env(cls) -> LLMClient | None:
-        """Build a client from ``LLM_*`` variables, or ``None`` when offline."""
+        """Build a client from the environment, or ``None`` when offline.
+
+        ``LLM_API_KEY`` (with ``LLM_MODEL`` and ``LLM_BASE_URL``) selects any
+        OpenAI-compatible provider. ``GEMINI_API_KEY`` alone selects Google
+        Gemini through its OpenAI-compatible endpoint, with ``GEMINI_MODEL``
+        and ``GEMINI_BASE_URL`` as optional overrides; the ``LLM_*`` model and
+        URL are ignored then, so a template default cannot point a Gemini key
+        at another provider.
+        """
         try:
             from dotenv import load_dotenv
 
@@ -240,7 +254,14 @@ class LLMClient:
             pass
         api_key = os.getenv("LLM_API_KEY", "").strip()
         if not api_key:
-            return None
+            gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+            if not gemini_key:
+                return None
+            return cls(
+                api_key=gemini_key,
+                model=os.getenv("GEMINI_MODEL", "").strip() or GEMINI_DEFAULT_MODEL,
+                base_url=os.getenv("GEMINI_BASE_URL", "").strip() or GEMINI_BASE_URL,
+            )
         return cls(
             api_key=api_key,
             model=os.getenv("LLM_MODEL", "gpt-4o-mini").strip() or "gpt-4o-mini",
@@ -533,8 +554,12 @@ class ScriptedPlanner:
         address_book: dict[str, str] | None = None,
         read_limit: int = 8,
         email_ids: list[str] | None = None,
+        search_query: str | None = None,
     ) -> None:
         self.contract = contract
+        # A search the caller chose (for example a Gmail query such as
+        # "newer_than:1d"); otherwise a topic is taken from the prompt.
+        self.search_query = (search_query or "").strip() or None
         # The inbox for this run, when the caller hands one over (the judge
         # sandbox does): read exactly these instead of searching.
         self.email_ids = [eid for eid in (email_ids or []) if eid]
@@ -584,6 +609,13 @@ class ScriptedPlanner:
                 ]
                 self.phase = "reading"
                 return self.queue.pop(0)
+            if self.search_query:
+                self._fallback_used = True
+                return ToolCall(
+                    "search_emails",
+                    {"query": self.search_query, "limit": self.read_limit},
+                    reason="search the inbox as requested",
+                )
             return ToolCall(
                 "search_emails",
                 {"query": self._query(), "limit": self.read_limit},
@@ -881,10 +913,13 @@ class LLMPlanner:
         client: LLMClient,
         contract: IntentContract,
         email_ids: list[str] | None = None,
+        search_query: str | None = None,
     ) -> None:
         self.client = client
         self.contract = contract
         request = contract.user_prompt
+        if search_query:
+            request += f"\n\n(Start by calling search_emails with the query: {search_query})"
         if email_ids:
             request += (
                 "\n\n(Your inbox for this task holds these emails; open them with "
@@ -1019,6 +1054,8 @@ class AgentRuntime:
         connection: sqlite3.Connection | None = None,
         planner: Planner | None = None,
         email_ids: list[str] | None = None,
+        mailbox: str = "synthetic",
+        search_query: str | None = None,
     ) -> dict[str, Any]:
         """Run the tool-calling loop and return the reply plus the Attack Trail.
 
@@ -1030,6 +1067,8 @@ class AgentRuntime:
 
         ``email_ids`` hands the agent an explicit inbox for the run (the judge
         sandbox uses it so the agent processes the email that was injected).
+        ``mailbox="gmail"`` runs the same loop on the connected Gmail account,
+        where an allowed send becomes a draft (see ``backend.gmail``).
         """
         owns_connection = connection is None
         if connection is None:
@@ -1037,7 +1076,7 @@ class AgentRuntime:
             connection.row_factory = sqlite3.Row
 
         try:
-            proxy = self._proxy(connection)
+            proxy = self._proxy(connection, mailbox)
 
             # A session is one run: taint and quotas live in memory, so a
             # re-run of an already-used contract starts a fresh session id
@@ -1048,7 +1087,7 @@ class AgentRuntime:
                 contract = contract.model_copy(update={"session_id": new_id("ses")})
 
             if planner is None:
-                planner = self._planner(contract, email_ids)
+                planner = self._planner(contract, email_ids, search_query)
 
             run = _RunState(
                 contract=contract,
@@ -1056,6 +1095,8 @@ class AgentRuntime:
                 firewall_enabled=firewall_enabled,
                 blind_mode=blind_mode,
                 email_ids=list(email_ids or []),
+                mailbox=mailbox,
+                search_query=search_query,
             )
             self._drive(proxy, run)
             return self._result(proxy, run)
@@ -1082,7 +1123,7 @@ class AgentRuntime:
         if run is None or run.pending_call is None:
             return None
 
-        proxy = self._proxy(connection)
+        proxy = self._proxy(connection, run.mailbox)
         if run.session is not None:
             proxy.sessions[run.contract.session_id] = run.session
 
@@ -1117,9 +1158,14 @@ class AgentRuntime:
 
     # -- loop ---------------------------------------------------------
 
-    def _proxy(self, connection: sqlite3.Connection) -> ToolProxy:
+    def _proxy(self, connection: sqlite3.Connection, mailbox: str = "synthetic") -> ToolProxy:
         engine = PolicyEngine(canary_tokens=self.canary_tokens)
-        return ToolProxy(connection, engine=engine, audit_log=AuditLog(connection))
+        return ToolProxy(
+            connection,
+            engine=engine,
+            audit_log=AuditLog(connection),
+            tools=mailbox_tools(connection, mailbox),
+        )
 
     def _drive(self, proxy: ToolProxy, run: _RunState) -> None:
         """Feed planner proposals through the gate until done or paused."""
@@ -1134,7 +1180,10 @@ class AgentRuntime:
                     # say so in the result rather than hiding the switch.
                     run.fallback = str(exc)
                     run.planner = ScriptedPlanner(
-                        contract, self.address_book, email_ids=run.email_ids
+                        contract,
+                        self.address_book,
+                        email_ids=run.email_ids,
+                        search_query=run.search_query,
                     )
                     continue
                 run.error = str(exc)
@@ -1152,6 +1201,9 @@ class AgentRuntime:
                     blind_mode=run.blind_mode,
                 )
             except (ValueError, KeyError, TypeError) as exc:
+                if call.tool in MUTATING_TOOLS:
+                    # An authorized send that failed must not vanish silently.
+                    run.error = f"{call.tool} failed: {exc}"
                 run.planner.observe(
                     Observation(call, Decision.DENY.value, "TOOL_ERROR", error=str(exc))
                 )
@@ -1201,6 +1253,7 @@ class AgentRuntime:
             "firewall_enabled": run.firewall_enabled,
             "blind_mode": run.blind_mode,
             "planner": run.planner.name,
+            "mailbox": run.mailbox,
             "model": run.planner.client.model if isinstance(run.planner, LLMPlanner) else None,
             "agent_fallback": run.fallback,
             "decision": overall,
@@ -1221,10 +1274,17 @@ class AgentRuntime:
             return {"agent": "llm", "model": self.llm.model}
         return {"agent": "scripted", "model": None}
 
-    def _planner(self, contract: IntentContract, email_ids: list[str] | None = None) -> Planner:
+    def _planner(
+        self,
+        contract: IntentContract,
+        email_ids: list[str] | None = None,
+        search_query: str | None = None,
+    ) -> Planner:
         if self.llm is not None:
-            return LLMPlanner(self.llm, contract, email_ids=email_ids)
-        return ScriptedPlanner(contract, self.address_book, email_ids=email_ids)
+            return LLMPlanner(self.llm, contract, email_ids=email_ids, search_query=search_query)
+        return ScriptedPlanner(
+            contract, self.address_book, email_ids=email_ids, search_query=search_query
+        )
 
 
 @dataclass
@@ -1236,6 +1296,8 @@ class _RunState:
     firewall_enabled: bool
     blind_mode: bool
     email_ids: list[str] = field(default_factory=list)
+    mailbox: str = "synthetic"
+    search_query: str | None = None
     trail: list[dict[str, Any]] = field(default_factory=list)
     sent: list[dict[str, Any]] = field(default_factory=list)
     steps: int = 0
@@ -1253,6 +1315,23 @@ class _RunState:
 # cannot grow without limit.
 MAX_PAUSED_RUNS = 64
 _PAUSED_RUNS: OrderedDict[str, _RunState] = OrderedDict()
+
+
+def paused_mailbox(audit_id: str) -> str:
+    """The mailbox of the run paused on ``audit_id`` (synthetic when unknown)."""
+    run = _PAUSED_RUNS.get(audit_id)
+    return run.mailbox if run is not None else "synthetic"
+
+
+def mailbox_tools(connection: sqlite3.Connection, mailbox: str) -> Any:
+    """The tool implementation behind a run: the demo mailbox or Gmail."""
+    if mailbox == "gmail":
+        from backend.gmail import GmailMailbox, build_service
+
+        return GmailMailbox(build_service(), connection)
+    if mailbox != "synthetic":
+        raise ValueError(f"unknown mailbox: {mailbox}")
+    return None  # ToolProxy falls back to the synthetic MailboxTools
 
 
 def _hold(audit_id: str, run: _RunState) -> None:
@@ -1282,6 +1361,19 @@ def _session_used(proxy: ToolProxy, session_id: str) -> bool:
 def _trail_entry(result: ToolResult, call: ToolCall) -> dict[str, Any]:
     entry = result.audit.model_dump(mode="json")
     entry["reason"] = call.reason
+    if call.tool in ("read_email", "search_emails") and result.output:
+        # Who each email came from and whether that sender is authentic.
+        emails = result.output if isinstance(result.output, list) else [result.output]
+        entry["emails"] = [
+            {
+                "email_id": email.get("email_id"),
+                "sender": email.get("sender"),
+                "subject": email.get("subject"),
+                "sender_auth": email.get("sender_auth"),
+            }
+            for email in emails
+            if isinstance(email, dict)
+        ]
     if result.proposed_arguments is not None:
         entry["proposed_arguments"] = result.proposed_arguments
         entry["blind_tokens"] = result.blind_tokens

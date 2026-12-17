@@ -55,3 +55,7 @@ worktrees/
 
 # Local Netlify folder
 .netlify
+
+# --- Gmail OAuth (never commit your client secret or token) --------------
+data/gmail_client_secret.json
+data/gmail_token.json

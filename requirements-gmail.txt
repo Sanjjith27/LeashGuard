@@ -1,0 +1,3 @@
+# Optional: connect LeashGuard to a real Gmail account (see backend/gmail.py).
+google-api-python-client>=2.100
+google-auth-oauthlib>=1.2

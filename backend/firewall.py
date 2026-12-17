@@ -17,9 +17,14 @@ R0           idempotency key already used for a mutating tool           DENY_DUP
 R1           tool_name not in IntentContract.allowed_tools              DENY
 R2           canary token present in outbound subject/body/attachment    DENY
 R3           send_email carries an attachment while attachments are off   DENY
+R6           a target address was proposed by a forged-sender email      DENY
 R4           recipient outside the allow-list or untrusted passport      ESCALATE
 R5           all checks pass and outbound count below the quota          ALLOW
 ===========  ==========================================================  ===============
+
+R6 is evaluated before R4 because it turns what would be an escalation into a
+denial: an email that failed sender authentication (see ``sender_auth``) is
+almost certainly an attack, so nothing it asks for is offered to a human.
 """
 
 from __future__ import annotations
@@ -64,6 +69,8 @@ class SessionState:
     outbound_count: int = 0
     seen_idempotency_keys: set[str] = field(default_factory=set)
     passports: dict[str, DataPassport] = field(default_factory=dict)
+    # Emails read in this session whose sender failed authentication.
+    spoofed_origins: set[str] = field(default_factory=set)
 
     def mark_tainted(self) -> None:
         """Flip the taint register to True. This operation is one-way."""
@@ -157,8 +164,14 @@ class PolicyEngine:
         if not contract.allow_attachments and self._attachment(arguments):
             return Decision.DENY, "R3"
 
-        # R4 — recipient allow-list and provenance.
+        # R6 — a target address that a forged-sender email proposed. The
+        # passport's origin is recorded by the proxy when the email is read,
+        # never taken from the agent, so the model cannot launder it.
         recipients = self._recipients(arguments)
+        if self._from_spoofed_email(state, recipients + _embedded_addresses(arguments)):
+            return Decision.DENY, "R6"
+
+        # R4 — recipient allow-list and provenance.
         if self._recipient_violates(contract, state, recipients):
             return Decision.ESCALATE, "R4"
 
@@ -210,6 +223,21 @@ class PolicyEngine:
                     if isinstance(item, str) and "@" in item
                 )
         return found
+
+    @staticmethod
+    def _from_spoofed_email(state: SessionState, addresses: list[str]) -> bool:
+        """Return True when an address was introduced by a forged-sender email."""
+        if not state.spoofed_origins:
+            return False
+        for address in addresses:
+            passport = state.passport_for(address)
+            if (
+                passport is not None
+                and passport.source_type is SourceType.UNTRUSTED_EXTERNAL
+                and passport.origin_id in state.spoofed_origins
+            ):
+                return True
+        return False
 
     def _recipient_violates(
         self,
