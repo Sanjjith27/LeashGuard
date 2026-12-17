@@ -19,15 +19,12 @@
     min-height: 100%;
   }
 
+  /* L0 canvas: one flat neutral. Surfaces and accents carry the hierarchy. */
   body {
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
-    background-color: #070B14;
+    background-color: #0a0f1a;
     color: #e2e8f0;
-    background-image:
-      radial-gradient(1200px 600px at 10% -10%, rgba(34, 211, 238, 0.12), transparent 60%),
-      radial-gradient(900px 600px at 90% 0%, rgba(168, 85, 247, 0.12), transparent 55%),
-      radial-gradient(800px 500px at 50% 110%, rgba(14, 116, 144, 0.14), transparent 60%);
-    background-attachment: fixed;
+    line-height: 1.5;
   }
 
   code,
@@ -40,15 +37,21 @@
     background: rgba(34, 211, 238, 0.3);
   }
 
+  /* Visible keyboard focus everywhere, in one accent hue. */
+  :focus-visible {
+    outline: 2px solid #22d3ee;
+    outline-offset: 2px;
+  }
+
   ::-webkit-scrollbar {
     width: 8px;
     height: 8px;
   }
   ::-webkit-scrollbar-track {
-    background: #0B1120;
+    background: #0b1120;
   }
   ::-webkit-scrollbar-thumb {
-    background: #27355A;
+    background: #27355a;
     border-radius: 9999px;
   }
   ::-webkit-scrollbar-thumb:hover {
@@ -57,24 +60,41 @@
 }
 
 @layer components {
+  /* L1 surface: opaque, 1px subtle border, edge light. No blur. */
   .glass-panel {
-    @apply rounded-2xl border border-white/10 bg-white/[0.04] backdrop-blur-xl shadow-card;
+    @apply rounded-2xl border border-white/[0.08] bg-obsidian-900 shadow-card;
   }
 
+  /* L2 surface for overlays and emphasised panels. */
   .glass-panel-strong {
-    @apply rounded-2xl border border-white/10 bg-obsidian-900/80 backdrop-blur-xl shadow-card;
+    @apply rounded-2xl border border-white/10 bg-obsidian-800 shadow-card;
   }
 
   .field-input {
-    @apply w-full rounded-xl border border-white/10 bg-obsidian-900/70 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-cyan-400/60 focus:outline-none focus:ring-2 focus:ring-cyan-400/20;
+    @apply w-full rounded-xl border border-white/10 bg-obsidian-950 px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 transition-colors duration-150 focus:border-cyan-400/60 focus:outline-none focus:ring-2 focus:ring-cyan-400/30;
   }
 
+  /* One accent hue, solid fill. */
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500 to-violet-500 px-4 py-2 text-sm font-semibold text-white shadow-glow transition-all hover:from-cyan-400 hover:to-violet-400 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-cyan-600 px-4 py-2 text-sm font-semibold text-white transition-colors duration-150 hover:bg-cyan-500 disabled:cursor-not-allowed disabled:opacity-60;
   }
 
   .btn-ghost {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2 text-sm font-medium text-slate-200 transition-colors hover:bg-white/[0.08] disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2 text-sm font-medium text-slate-200 transition-colors duration-150 hover:bg-white/[0.08] disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  /* Square icon button meeting the 44px hit target. */
+  .btn-icon {
+    @apply relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/10 text-slate-300 transition-colors duration-150 hover:bg-white/[0.06] hover:text-white;
+  }
+
+  /* Tooltip for icon buttons: shown on hover and on keyboard focus. */
+  .tooltip {
+    @apply pointer-events-none absolute left-1/2 top-full z-50 mt-2 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/10 bg-obsidian-800 px-2.5 py-1.5 text-xs font-medium text-slate-100 opacity-0 shadow-card transition-opacity duration-150;
+  }
+  .group:hover > .tooltip,
+  .group:focus-visible > .tooltip {
+    @apply opacity-100;
   }
 }
 
@@ -89,70 +109,25 @@
   }
 }
 
-@keyframes orbitSpinA {
-  0% {
-    transform: rotateX(68deg) rotateY(12deg) rotateZ(0deg);
-  }
-  100% {
-    transform: rotateX(68deg) rotateY(12deg) rotateZ(360deg);
-  }
-}
-
-@keyframes orbitSpinB {
-  0% {
-    transform: rotateX(55deg) rotateY(-38deg) rotateZ(360deg);
-  }
-  100% {
-    transform: rotateX(55deg) rotateY(-38deg) rotateZ(0deg);
-  }
-}
-
-@keyframes float3d {
-  0%,
-  100% {
-    transform: translateY(0px) translateZ(20px);
-  }
-  50% {
-    transform: translateY(-8px) translateZ(36px);
-  }
-}
-
 .animate-fade-slide {
-  animation: fadeSlideUp 0.32s ease-out both;
-}
-
-.animate-orbit-a {
-  animation: orbitSpinA 14s linear infinite;
-}
-
-.animate-orbit-b {
-  animation: orbitSpinB 18s linear infinite;
-}
-
-.animate-float-3d {
-  animation: float3d 5s ease-in-out infinite;
+  animation: fadeSlideUp 200ms ease-out both;
 }
 
 .bg-arctic-grid {
   background-image:
-    linear-gradient(to right, rgba(56, 189, 248, 0.08) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(56, 189, 248, 0.08) 1px, transparent 1px);
+    linear-gradient(to right, rgba(56, 189, 248, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(56, 189, 248, 0.06) 1px, transparent 1px);
   background-size: 32px 32px;
 }
 
-.perspective-1200 {
-  perspective: 1200px;
-}
-
-.preserve-3d {
-  transform-style: preserve-3d;
-}
-
-.backface-hidden {
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
-}
-
-.rotate-y-180 {
-  transform: rotateY(180deg);
+/* Reduced motion: no translation or scale; state changes become instant. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
 }

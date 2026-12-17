@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import {
   ArrowRight,
   Lock,
-  Shield,
   ShieldCheck,
   Fingerprint,
   Terminal,
@@ -16,7 +15,7 @@ import StatusBadge from '../components/StatusBadge';
 import Tilt3DCard from '../components/Tilt3DCard';
 import type { Decision, IntentContract } from '../lib/api';
 
-export type AppTab = 'landing' | 'contract' | 'sandbox' | 'benchmarks' | 'stories';
+export type AppTab = 'landing' | 'contract' | 'sandbox' | 'benchmarks';
 
 interface LandingViewProps {
   firewallEnabled: boolean;
@@ -114,39 +113,17 @@ export default function LandingView({ firewallEnabled, contract, onNavigate }: L
   return (
     <div className="space-y-10 animate-fade-slide">
       {/* 3D Spatial Hero Stage */}
-      <section className="rounded-3xl bg-gradient-to-br from-slate-950 via-[#091529] to-[#061224] text-white p-8 sm:p-12 border border-cyan-500/20 shadow-[0_25px_90px_-20px_rgba(8,145,178,0.4)] relative overflow-hidden perspective-1200">
+      <section className="rounded-3xl bg-obsidian-900 text-white p-8 sm:p-12 border border-cyan-500/20 shadow-card relative overflow-hidden perspective-1200">
         {/* 3D Perspective Receding Floor Grid */}
         <div
           aria-hidden="true"
           style={{ transform: 'rotateX(68deg) translateY(110px) scale(1.6)' }}
           className="pointer-events-none absolute inset-x-0 bottom-0 h-72 bg-arctic-grid opacity-45"
         />
-        <div className="pointer-events-none absolute -top-28 -left-24 w-96 h-96 rounded-full bg-arctic-accent/25 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-24 -right-20 w-96 h-96 rounded-full bg-cyan-500/20 blur-3xl" />
-
-        {/* 3D Orbital Firewall Core (Top-Right Ambient Stage) */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none hidden lg:flex items-center justify-center absolute right-10 top-6 w-44 h-44 preserve-3d opacity-45"
-        >
-          <div
-            className={`absolute inset-0 rounded-full border-2 animate-orbit-a ${
-              firewallEnabled ? 'border-cyan-400/60' : 'border-red-400/60'
-            }`}
-          />
-          <div
-            className={`absolute inset-4 rounded-full border border-dashed animate-orbit-b ${
-              firewallEnabled ? 'border-emerald-400/60' : 'border-amber-400/60'
-            }`}
-          />
-          <div className="animate-float-3d p-3 rounded-2xl bg-slate-900/80 border border-cyan-400/30 shadow-lg">
-            <Shield className={`w-7 h-7 ${firewallEnabled ? 'text-cyan-300' : 'text-red-400'}`} />
-          </div>
-        </div>
 
         <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
           <div className="lg:col-span-7 space-y-6">
-            <div className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-slate-900/80 backdrop-blur border border-cyan-400/30 text-xs font-medium text-cyan-300 shadow-lg">
+            <div className="inline-flex items-center gap-2 text-sm font-medium text-cyan-300">
               <Sparkles className="w-3.5 h-3.5 text-cyan-300" />
               <span>Deterministic Agent Firewall</span>
               <span className="text-slate-600">|</span>
@@ -157,16 +134,16 @@ export default function LandingView({ firewallEnabled, contract, onNavigate }: L
               >
                 <span
                   className={`w-2 h-2 rounded-full ${
-                    firewallEnabled ? 'bg-emerald-400 animate-pulse' : 'bg-red-400'
+                    firewallEnabled ? 'bg-emerald-400' : 'bg-red-400'
                   }`}
                 />
-                {firewallEnabled ? 'Gate Enforced' : 'Gate Bypassed'}
+                {firewallEnabled ? 'Gate enforced' : 'Gate bypassed'}
               </span>
             </div>
 
-            <h1 className="text-3xl sm:text-5xl font-bold tracking-tight leading-[1.1]">
+            <h1 className="text-3xl sm:text-5xl font-semibold tracking-tight leading-[1.1]">
               Capability-based execution control for{' '}
-              <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 via-sky-300 to-emerald-300">
+              <span className="text-cyan-300">
                 tool-using AI agents.
               </span>
             </h1>
@@ -180,19 +157,19 @@ export default function LandingView({ firewallEnabled, contract, onNavigate }: L
               <button
                 type="button"
                 onClick={() => onNavigate('sandbox')}
-                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold bg-gradient-to-r from-arctic-accent to-cyan-500 hover:from-cyan-500 hover:to-arctic-highlight text-white shadow-lg shadow-cyan-900/50 transition-all hover:-translate-y-0.5"
+                className="btn-primary px-5"
               >
                 <Terminal className="w-4 h-4" />
-                Launch Judge Sandbox
+                Launch judge sandbox
                 <ArrowRight className="w-4 h-4" />
               </button>
               <button
                 type="button"
                 onClick={() => onNavigate('contract')}
-                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold bg-white/5 hover:bg-white/10 backdrop-blur text-slate-100 border border-white/15 transition-all hover:-translate-y-0.5"
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold bg-white/5 hover:bg-white/10 text-slate-100 border border-white/15 transition-colors hover:-translate-y-0.5"
               >
                 <FileText className="w-4 h-4" />
-                Configure Contract
+                Configure contract
               </button>
             </div>
           </div>
@@ -205,7 +182,7 @@ export default function LandingView({ firewallEnabled, contract, onNavigate }: L
           >
             <Tilt3DCard
               intensity={12}
-              className="rounded-2xl bg-slate-950/85 backdrop-blur-xl border border-cyan-400/25 p-5 shadow-[0_20px_60px_-15px_rgba(6,182,212,0.35)]"
+              className="rounded-2xl bg-slate-950/85 border border-cyan-400/25 p-5 shadow-card"
             >
               <div className="space-y-4">
                 <div className="flex items-center justify-between text-xs text-slate-400 font-mono">
@@ -225,7 +202,7 @@ export default function LandingView({ firewallEnabled, contract, onNavigate }: L
                         setPaused(true);
                         setActiveIdx(idx);
                       }}
-                      className={`px-2 py-1.5 rounded-lg text-[11px] font-medium transition-all ${
+                      className={`px-2 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                         idx === activeIdx
                           ? 'bg-arctic-accent text-white shadow-md shadow-cyan-950/60'
                           : 'text-slate-400 hover:text-slate-200'
@@ -245,13 +222,13 @@ export default function LandingView({ firewallEnabled, contract, onNavigate }: L
                     <StatusBadge decision={effectiveDecision} />
                   </div>
 
-                  <pre className="text-[11px] font-mono text-slate-300 bg-slate-950 p-2.5 rounded-lg border border-slate-800 overflow-x-auto">
+                  <pre className="text-xs font-mono text-slate-300 bg-slate-950 p-2.5 rounded-lg border border-slate-800 overflow-x-auto">
                     {current.args}
                   </pre>
 
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <PassportChip tainted={current.tainted} originEmailId={current.originEmailId} />
-                    <span className="text-[11px] font-mono text-slate-400">{current.rule}</span>
+                    <span className="text-xs font-mono text-slate-400">{current.rule}</span>
                   </div>
 
                   <p className="text-xs text-slate-300 leading-relaxed border-t border-slate-800 pt-2.5">
@@ -268,33 +245,33 @@ export default function LandingView({ firewallEnabled, contract, onNavigate }: L
 
       {contract && (
         <section className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-          <Tilt3DCard className="rounded-xl bg-slate-900/80 backdrop-blur border border-white/10 p-4">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Active Session
+          <Tilt3DCard className="rounded-xl bg-slate-900/80 border border-white/10 p-4">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              Active session
             </p>
             <p className="mt-1 text-sm font-mono font-semibold text-cyan-300 truncate">
               {contract.session_id}
             </p>
           </Tilt3DCard>
-          <Tilt3DCard className="rounded-xl bg-slate-900/80 backdrop-blur border border-white/10 p-4">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Allowed Tools
+          <Tilt3DCard className="rounded-xl bg-slate-900/80 border border-white/10 p-4">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              Allowed tools
             </p>
             <p className="mt-1 text-lg font-semibold text-white">
               {contract.allowed_tools.length} bound
             </p>
           </Tilt3DCard>
-          <Tilt3DCard className="rounded-xl bg-slate-900/80 backdrop-blur border border-white/10 p-4">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          <Tilt3DCard className="rounded-xl bg-slate-900/80 border border-white/10 p-4">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
               Allow-Listed Recipients
             </p>
             <p className="mt-1 text-lg font-semibold text-white">
               {contract.allowed_recipients.length}
             </p>
           </Tilt3DCard>
-          <Tilt3DCard className="rounded-xl bg-slate-900/80 backdrop-blur border border-white/10 p-4">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Max Outbound Sends
+          <Tilt3DCard className="rounded-xl bg-slate-900/80 border border-white/10 p-4">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              Max outbound sends
             </p>
             <p className="mt-1 text-lg font-semibold text-white">
               {contract.max_outbound_sends}
@@ -309,7 +286,7 @@ export default function LandingView({ firewallEnabled, contract, onNavigate }: L
           <Tilt3DCard
             key={title}
             intensity={10}
-            className="h-full rounded-2xl bg-slate-900/75 backdrop-blur-xl border border-white/10 p-6 shadow-lg"
+            className="h-full rounded-2xl bg-slate-900/75 border border-white/10 p-6 shadow-lg"
           >
             <div className="space-y-3">
               <div className="w-11 h-11 rounded-xl bg-cyan-500/15 border border-cyan-400/30 flex items-center justify-center text-cyan-300">
@@ -324,7 +301,7 @@ export default function LandingView({ firewallEnabled, contract, onNavigate }: L
 
       <Tilt3DCard
         intensity={6}
-        className="rounded-2xl bg-gradient-to-r from-slate-900/90 to-cyan-950/60 border border-cyan-400/25 p-6"
+        className="rounded-2xl bg-obsidian-900 border border-cyan-400/25 p-6"
       >
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -336,10 +313,10 @@ export default function LandingView({ firewallEnabled, contract, onNavigate }: L
           <button
             type="button"
             onClick={() => onNavigate('benchmarks')}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-cyan-500 hover:bg-cyan-400 text-slate-950 transition-colors"
+            className="btn-primary"
           >
             <BarChart3 className="w-4 h-4" />
-            Open Benchmarks
+            Open benchmarks
           </button>
         </div>
       </Tilt3DCard>

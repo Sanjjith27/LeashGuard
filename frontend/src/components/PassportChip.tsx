@@ -8,15 +8,17 @@ interface PassportChipProps {
 export default function PassportChip({ tainted, originEmailId }: PassportChipProps) {
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-medium ${
-        tainted
-          ? 'border-amber-400/40 bg-amber-500/10 text-amber-300'
-          : 'border-emerald-400/40 bg-emerald-500/10 text-emerald-300'
+      className={`inline-flex items-center gap-1.5 text-sm ${
+        tainted ? 'text-amber-300' : 'text-emerald-300'
       }`}
     >
-      {tainted ? <ShieldAlert className="h-3 w-3" /> : <ShieldCheck className="h-3 w-3" />}
-      <span>{tainted ? 'TAINTED' : 'TRUSTED'}</span>
-      {originEmailId && <span className="font-mono text-[10px] opacity-80">({originEmailId})</span>}
+      {tainted ? (
+        <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
+      ) : (
+        <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+      )}
+      <span>{tainted ? 'Tainted' : 'Trusted'}</span>
+      {originEmailId && <span className="font-mono text-xs text-slate-400">{originEmailId}</span>}
     </span>
   );
 }

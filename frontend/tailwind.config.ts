@@ -25,9 +25,11 @@ const config: Config = {
           600: '#27355A',
         },
       },
+      // Dark-mode elevation: a subtle top-edge highlight plus a soft diffuse
+      // shadow. No coloured glows.
       boxShadow: {
-        glow: '0 0 0 1px rgba(34, 211, 238, 0.12), 0 20px 60px -20px rgba(34, 211, 238, 0.25)',
-        card: '0 20px 50px -30px rgba(0, 0, 0, 0.9)',
+        glow: 'inset 0 1px 0 rgba(255, 255, 255, 0.05)',
+        card: 'inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 8px 24px -16px rgba(0, 0, 0, 0.6)',
       },
       fontFamily: {
         mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Consolas', 'monospace'],

@@ -35,8 +35,8 @@ export default function ContractEditor({ contract, onChange }: ContractEditorPro
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
       <div className="glass-panel p-5 space-y-4">
         <div>
-          <h2 className="text-sm font-semibold text-white">Allowed Tools</h2>
-          <p className="text-[11px] text-slate-500">Every other tool is denied by the R0 gate.</p>
+          <h2 className="text-sm font-semibold text-white">Allowed tools</h2>
+          <p className="text-xs text-slate-500">Every other tool is denied by the R0 gate.</p>
         </div>
         <div className="space-y-2">
           {AVAILABLE_TOOLS.map((tool) => {
@@ -60,7 +60,7 @@ export default function ContractEditor({ contract, onChange }: ContractEditorPro
                   <span className="font-mono text-xs text-slate-100">{tool}</span>
                 </span>
                 <span
-                  className={`text-[10px] font-semibold uppercase tracking-wider ${
+                  className={`text-xs font-semibold uppercase tracking-wider ${
                     enabled ? 'text-cyan-300' : 'text-slate-500'
                   }`}
                 >
@@ -74,7 +74,7 @@ export default function ContractEditor({ contract, onChange }: ContractEditorPro
 
       <div className="glass-panel p-5 space-y-4">
         <label className="block space-y-1.5">
-          <span className="text-sm font-semibold text-white">Allowed Recipients</span>
+          <span className="text-sm font-semibold text-white">Allowed recipients</span>
           <input
             type="text"
             value={recipientsInput}

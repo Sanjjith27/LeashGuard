@@ -59,14 +59,13 @@ export default function ContractView({ contract, onChange }: ContractViewProps) 
   return (
     <section className="space-y-6">
       <div className="glass-panel relative overflow-hidden p-6">
-        <div className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-violet-500/20 blur-3xl" />
         <div className="relative flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-start gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04]">
               <FileText className="h-5 w-5 text-cyan-300" />
             </div>
             <div>
-              <h2 className="text-lg font-semibold text-white">Capability Contract</h2>
+              <h2 className="text-lg font-semibold text-white">Capability contract</h2>
               <p className="mt-0.5 text-sm text-slate-400">
                 Compiled once from the trusted user prompt before any untrusted email is read.
               </p>
@@ -88,8 +87,8 @@ export default function ContractView({ contract, onChange }: ContractViewProps) 
 
       <form onSubmit={(e) => void handleCompile(e)} className="glass-panel space-y-4 p-5">
         <label className="block space-y-1.5">
-          <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
-            Trusted User Prompt
+          <span className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-400">
+            Trusted user prompt
           </span>
           <textarea
             rows={3}
@@ -101,12 +100,12 @@ export default function ContractView({ contract, onChange }: ContractViewProps) 
         </label>
 
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <span className="rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1 font-mono text-[11px] text-slate-400">
+          <span className="rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1 font-mono text-xs text-slate-400">
             Session: {contract.session_id}
           </span>
           <button type="submit" disabled={compiling || !prompt.trim()} className="btn-primary">
             <Sparkles className="h-4 w-4" />
-            {compiling ? 'Compiling...' : 'Compile Contract'}
+            {compiling ? 'Compiling…' : 'Compile contract'}
           </button>
         </div>
       </form>

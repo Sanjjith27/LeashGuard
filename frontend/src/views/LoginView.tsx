@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   Shield,
-  Mail,
   Lock,
   KeyRound,
   Eye,
@@ -41,32 +40,9 @@ export default function LoginView({ onLogin }: LoginViewProps) {
   const [otpTries, setOtpTries] = useState(0);
 
   const [msg, setMsg] = useState<{ text: string; good: boolean }>({ text: '', good: false });
-  const [tilt, setTilt] = useState({ rx: 0, ry: 0, gx: 50, gy: 50, active: false });
 
   const emailRef = useRef<HTMLInputElement>(null);
   const otpEmailRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(hover: hover) and (prefers-reduced-motion: no-preference)').matches
-    ) {
-      const onPointerMove = (e: PointerEvent) => {
-        const px = e.clientX / window.innerWidth;
-        const py = e.clientY / window.innerHeight;
-        setTilt({
-          rx: Number(((0.5 - py) * 10).toFixed(2)),
-          ry: Number(((px - 0.5) * 10).toFixed(2)),
-          gx: Math.round(px * 100),
-          gy: Math.round(py * 100),
-          active: true,
-        });
-      };
-      window.addEventListener('pointermove', onPointerMove);
-      return () => window.removeEventListener('pointermove', onPointerMove);
-    }
-    return undefined;
-  }, []);
 
   const metCount = PASSWORD_RULES.filter((r) => r.test(pass)).length;
   const allRulesMet = metCount === PASSWORD_RULES.length;
@@ -164,21 +140,19 @@ export default function LoginView({ onLogin }: LoginViewProps) {
         className="pointer-events-none absolute inset-x-0 bottom-0 h-80 bg-arctic-grid opacity-45"
       />
       {/* Volumetric Ambient Orbs */}
-      <div className="pointer-events-none absolute -top-32 -left-24 w-[28rem] h-[28rem] rounded-full bg-arctic-accent/25 blur-3xl" />
-      <div className="pointer-events-none absolute -bottom-32 -right-24 w-[28rem] h-[28rem] rounded-full bg-cyan-500/20 blur-3xl" />
 
       <div className="relative z-10 w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-10 items-center animate-fade-slide">
         {/* Left 3D Brand & Security Stage */}
         <div className="hidden lg:flex lg:col-span-6 flex-col space-y-7 pr-4">
-          <div className="inline-flex w-fit items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-900/80 border border-cyan-400/30 text-xs font-medium text-cyan-300">
+          <div className="inline-flex w-fit items-center gap-2 text-sm font-medium text-cyan-300">
             <Sparkles className="w-3.5 h-3.5" />
             <span>Arctic Zero-Trust Gate</span>
           </div>
 
           <div className="space-y-3">
-            <h2 className="text-4xl font-bold tracking-tight leading-tight">
+            <h2 className="text-4xl font-semibold tracking-tight leading-tight">
               Access your{' '}
-              <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 to-emerald-300">
+              <span className="text-cyan-300">
                 AI agents
               </span>{' '}
               with deterministic control.
@@ -191,10 +165,10 @@ export default function LoginView({ onLogin }: LoginViewProps) {
 
           {/* 3D Orbital Shield Visual */}
           <div className="flex items-center gap-6 py-2">
-            <div className="relative w-28 h-28 flex items-center justify-center preserve-3d shrink-0">
-              <div className="absolute inset-0 rounded-full border-2 border-cyan-400/60 animate-orbit-a" />
-              <div className="absolute inset-2.5 rounded-full border border-dashed border-emerald-400/60 animate-orbit-b" />
-              <div className="animate-float-3d p-3 rounded-2xl bg-slate-900/90 border border-cyan-400/35 shadow-lg">
+            <div className="relative w-28 h-28 flex items-center justify-center shrink-0">
+              <div className="absolute inset-0 rounded-full border-2 border-cyan-400/60" />
+              <div className="absolute inset-2.5 rounded-full border border-dashed border-emerald-400/60" />
+              <div className=" p-3 rounded-2xl bg-slate-900/90 border border-cyan-400/35 shadow-lg">
                 <Shield className="w-7 h-7 text-cyan-300" />
               </div>
             </div>
@@ -215,24 +189,9 @@ export default function LoginView({ onLogin }: LoginViewProps) {
           </div>
         </div>
 
-        {/* Right 3D Glassmorphic Auth Card */}
+        {/* Auth card */}
         <div className="lg:col-span-6 flex justify-center">
-          <main
-            style={{
-              transform: `rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
-              transformStyle: 'preserve-3d',
-            }}
-            className="relative w-full max-w-[430px] rounded-2xl bg-slate-900/85 backdrop-blur-2xl border border-cyan-400/25 p-7 sm:p-8 shadow-[0_30px_90px_-15px_rgba(8,145,178,0.45)] transition-transform duration-200 ease-out overflow-hidden"
-          >
-            <div
-              aria-hidden="true"
-              style={{
-                background: tilt.active
-                  ? `radial-gradient(circle at ${tilt.gx}% ${tilt.gy}%, rgba(34, 211, 238, 0.16), transparent 60%)`
-                  : 'none',
-              }}
-              className="pointer-events-none absolute inset-0"
-            />
+          <main className="relative w-full max-w-[430px] rounded-2xl bg-obsidian-900 border border-white/10 p-7 sm:p-8 shadow-card overflow-hidden">
 
             <div className="relative z-10 space-y-5">
               {/* Top Mode Switcher */}
@@ -241,7 +200,7 @@ export default function LoginView({ onLogin }: LoginViewProps) {
                   <button
                     type="button"
                     onClick={() => switchAuthMode(false)}
-                    className={`py-2 rounded-lg text-xs font-semibold transition-all ${
+                    className={`py-2 rounded-lg text-xs font-semibold transition-colors ${
                       !signup
                         ? 'bg-arctic-accent text-white shadow-md'
                         : 'text-slate-400 hover:text-white'
@@ -252,7 +211,7 @@ export default function LoginView({ onLogin }: LoginViewProps) {
                   <button
                     type="button"
                     onClick={() => switchAuthMode(true)}
-                    className={`py-2 rounded-lg text-xs font-semibold transition-all ${
+                    className={`py-2 rounded-lg text-xs font-semibold transition-colors ${
                       signup
                         ? 'bg-arctic-accent text-white shadow-md'
                         : 'text-slate-400 hover:text-white'
@@ -268,7 +227,7 @@ export default function LoginView({ onLogin }: LoginViewProps) {
                   <Shield className="w-5 h-5 text-cyan-300" />
                   <span className="text-xs font-semibold text-cyan-300">LeashGuard Console</span>
                 </div>
-                <h1 className="text-2xl font-bold tracking-tight text-white">{heading}</h1>
+                <h1 className="text-2xl font-semibold tracking-tight text-white">{heading}</h1>
                 <p className="text-xs text-slate-400 mt-1">Access your AI agents.</p>
               </div>
 
@@ -282,7 +241,6 @@ export default function LoginView({ onLogin }: LoginViewProps) {
                   <label className="block space-y-1.5">
                     <span className="text-xs font-medium text-slate-300">Email ID</span>
                     <div className="relative">
-                      <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         ref={emailRef}
                         id="email"
@@ -292,7 +250,7 @@ export default function LoginView({ onLogin }: LoginViewProps) {
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder="operator@leashguard.dev"
-                        className="w-full rounded-xl bg-slate-950/90 border border-slate-700 pl-9 pr-3 py-2.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400"
+                        className="w-full rounded-xl bg-slate-950/90 border border-slate-700 pl-3 pr-3 py-2.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400"
                       />
                     </div>
                   </label>
@@ -302,7 +260,6 @@ export default function LoginView({ onLogin }: LoginViewProps) {
                       {signup ? 'New password' : 'Password'}
                     </span>
                     <div className="relative">
-                      <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         id="pass"
                         type={showPass ? 'text' : 'password'}
@@ -311,7 +268,7 @@ export default function LoginView({ onLogin }: LoginViewProps) {
                         value={pass}
                         onChange={(e) => setPass(e.target.value)}
                         placeholder="••••••••"
-                        className="w-full rounded-xl bg-slate-950/90 border border-slate-700 pl-9 pr-10 py-2.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400"
+                        className="w-full rounded-xl bg-slate-950/90 border border-slate-700 pl-3 pr-10 py-2.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400"
                       />
                       <button
                         type="button"
@@ -330,12 +287,12 @@ export default function LoginView({ onLogin }: LoginViewProps) {
                         <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
                           <div
                             style={{ width: `${(metCount / PASSWORD_RULES.length) * 100}%` }}
-                            className={`h-full transition-all duration-300 ${
+                            className={`h-full ${
                               allRulesMet ? 'bg-emerald-400' : 'bg-cyan-400'
                             }`}
                           />
                         </div>
-                        <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[11px] text-slate-400">
+                        <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-xs text-slate-400">
                           {PASSWORD_RULES.map((rule) => {
                             const met = rule.test(pass);
                             return (
@@ -356,7 +313,6 @@ export default function LoginView({ onLogin }: LoginViewProps) {
                           autoComplete="new-password"
                           value={confirm}
                           onChange={(e) => setConfirm(e.target.value)}
-                          placeholder="Repeat password"
                           className="w-full rounded-xl bg-slate-950/90 border border-slate-700 px-3 py-2.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400"
                         />
                       </label>
@@ -365,7 +321,7 @@ export default function LoginView({ onLogin }: LoginViewProps) {
 
                   <button
                     type="submit"
-                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-semibold bg-gradient-to-r from-arctic-accent to-cyan-500 hover:from-cyan-500 hover:to-arctic-highlight text-white shadow-lg shadow-cyan-950/60 active:translate-y-0.5 transition-all"
+                    className="btn-primary w-full"
                   >
                     {signup ? 'Create account' : 'Sign in'}
                     <ArrowRight className="w-4 h-4" />
@@ -391,7 +347,6 @@ export default function LoginView({ onLogin }: LoginViewProps) {
                   <label className="block space-y-1.5">
                     <span className="text-xs font-medium text-slate-300">Email ID</span>
                     <div className="relative">
-                      <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         ref={otpEmailRef}
                         id="otpEmail"
@@ -403,7 +358,7 @@ export default function LoginView({ onLogin }: LoginViewProps) {
                           setOtpCode(null);
                         }}
                         placeholder="operator@leashguard.dev"
-                        className="w-full rounded-xl bg-slate-950/90 border border-slate-700 pl-9 pr-3 py-2.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400"
+                        className="w-full rounded-xl bg-slate-950/90 border border-slate-700 pl-3 pr-3 py-2.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400"
                       />
                     </div>
                   </label>
@@ -433,7 +388,7 @@ export default function LoginView({ onLogin }: LoginViewProps) {
 
                   <button
                     type="submit"
-                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-semibold bg-gradient-to-r from-semantic-allow to-emerald-500 hover:opacity-95 text-white shadow-lg transition-all"
+                    className="btn-primary w-full"
                   >
                     Verify and sign in
                     <ArrowRight className="w-4 h-4" />

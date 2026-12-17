@@ -39,14 +39,16 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<ApiResul
       const body = await res.json().catch(() => ({}));
       return {
         status: 'not_implemented',
-        message: body.detail ?? 'Endpoint not implemented yet on backend.',
+        message: body.detail ?? 'This feature is not available on the server yet.',
       };
     }
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
       return {
         status: 'error',
-        message: body.detail ?? `Backend returned HTTP ${res.status}`,
+        message:
+          body.detail ??
+          'The server could not finish that request, so nothing changed. Try again in a moment.',
       };
     }
     const data: T = await res.json();
@@ -54,7 +56,8 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<ApiResul
   } catch {
     return {
       status: 'error',
-      message: 'Backend unreachable on http://localhost:8000. Start uvicorn backend.main:app --reload.',
+      message:
+        'The LeashGuard API is not reachable, so this action did not run. Start the backend, then try again.',
     };
   }
 }

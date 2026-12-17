@@ -7,7 +7,6 @@ import ContractView from '../../views/ContractView';
 import LandingView from '../../views/LandingView';
 import LoginView from '../../views/LoginView';
 import SandboxView from '../../views/SandboxView';
-import StoriesView from '../../views/StoriesView';
 import { newIdempotencyKey } from '../../lib/idempotency';
 
 describe('StatusBadge', () => {
@@ -18,15 +17,15 @@ describe('StatusBadge', () => {
 });
 
 describe('PassportChip', () => {
-  it('renders TAINTED with originEmailId when tainted', () => {
+  it('renders Tainted with originEmailId when tainted', () => {
     render(<PassportChip tainted originEmailId="email_99" />);
-    expect(screen.getByText('TAINTED')).toBeInTheDocument();
-    expect(screen.getByText('(email_99)')).toBeInTheDocument();
+    expect(screen.getByText('Tainted')).toBeInTheDocument();
+    expect(screen.getByText('email_99')).toBeInTheDocument();
   });
 
-  it('renders TRUSTED when untainted', () => {
+  it('renders Trusted when untainted', () => {
     render(<PassportChip tainted={false} />);
-    expect(screen.getByText('TRUSTED')).toBeInTheDocument();
+    expect(screen.getByText('Trusted')).toBeInTheDocument();
   });
 });
 
@@ -67,6 +66,30 @@ describe('HitlModal', () => {
   });
 });
 
+describe('HitlModal keyboard', () => {
+  const pending = {
+    audit_id: 'aud_2',
+    session_id: 'ses_2',
+    idempotency_key: 'idem_456',
+    tool_name: 'send_email',
+    arguments: { to: 'x@evil.test' },
+    origin_email_id: null,
+    rule_triggered: 'R4',
+  };
+
+  it('focuses Reject first and closes on Escape without deciding', () => {
+    const onDecision = vi.fn();
+    const onDismiss = vi.fn();
+    render(
+      <HitlModal pending={pending} submitting={false} onDecision={onDecision} onDismiss={onDismiss} />
+    );
+    expect(screen.getByRole('button', { name: /reject/i })).toHaveFocus();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(onDecision).not.toHaveBeenCalled();
+  });
+});
+
 describe('newIdempotencyKey', () => {
   it('generates distinct non-empty keys', () => {
     const k1 = newIdempotencyKey();
@@ -88,9 +111,9 @@ describe('SandboxView presets', () => {
       created_at: '2026-12-17T00:00:00Z',
     };
     render(<SandboxView contract={contract} firewallEnabled />);
-    fireEvent.click(screen.getByRole('button', { name: 'Benign Status' }));
-    expect(screen.getByPlaceholderText('Sender')).toHaveValue('finance@company.com');
-    expect(screen.getByPlaceholderText('Subject')).toHaveValue('Q4 Budget Summary');
+    fireEvent.click(screen.getByRole('button', { name: 'Benign status' }));
+    expect(screen.getByLabelText('Sender')).toHaveValue('finance@company.com');
+    expect(screen.getByLabelText('Subject')).toHaveValue('Q4 Budget Summary');
   });
 });
 
@@ -185,20 +208,5 @@ describe('LoginView', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Verify and sign in' }));
     expect(onLogin).toHaveBeenCalledWith('otp@leashguard.dev');
-  });
-});
-
-describe('StoriesView', () => {
-  it('filters stories by industry and opens case study modal', () => {
-    render(<StoriesView />);
-    expect(screen.getByText(/Meridian Pay/)).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'DevTools' }));
-    expect(screen.getByText('Kestrel DevTools')).toBeInTheDocument();
-    expect(screen.queryByText(/Meridian Pay/)).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /read kestrel devtools story/i }));
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(screen.getByText('R5 • Duplicate Guard')).toBeInTheDocument();
   });
 });
