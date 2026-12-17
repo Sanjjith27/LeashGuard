@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import HitlModal from '../HitlModal';
 import PassportChip from '../PassportChip';
 import StatusBadge from '../StatusBadge';
+import ContractView from '../../views/ContractView';
 import SandboxView from '../../views/SandboxView';
 import { newIdempotencyKey } from '../../lib/idempotency';
 
@@ -87,5 +88,33 @@ describe('SandboxView presets', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Benign Status' }));
     expect(screen.getByPlaceholderText('Sender')).toHaveValue('finance@company.com');
     expect(screen.getByPlaceholderText('Subject')).toHaveValue('Q4 Budget Summary');
+  });
+});
+
+describe('ContractView JSON preview and reset', () => {
+  it('toggles JSON preview and resets contract to default', () => {
+    const onChange = vi.fn();
+    const contract = {
+      session_id: 'ses_custom',
+      user_prompt: 'Custom prompt',
+      allowed_tools: ['read_email'],
+      allowed_recipients: [],
+      allow_attachments: true,
+      max_outbound_sends: 5,
+      created_at: '2026-12-17T00:00:00Z',
+    };
+    render(<ContractView contract={contract} onChange={onChange} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /view json/i }));
+    expect(screen.getByText(/"session_id": "ses_custom"/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /reset/i }));
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        session_id: 'ses_draft_001',
+        allow_attachments: false,
+        max_outbound_sends: 1,
+      })
+    );
   });
 });
