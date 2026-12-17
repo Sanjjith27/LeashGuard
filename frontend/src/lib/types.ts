@@ -58,12 +58,19 @@ export interface RunResponse {
   session_id?: string;
   decision?: Decision;
   planner?: 'llm' | 'scripted';
+  /** The model that ran, when planner is 'llm'. */
+  model?: string | null;
+  /** Set when a configured model failed and the scripted stand-in ran instead. */
+  agent_fallback?: string | null;
   reply?: string;
   trail?: ToolCallAudit[];
   sent?: SentMessage[];
   blind_mode?: boolean;
   blind_tokens?: Record<string, BlindTokenPassport>;
   pending_approval?: PendingApproval | null;
+  /** Approvals only: true when the paused agent carried on after the verdict. */
+  resumed?: boolean;
+  error?: string | null;
 }
 
 export interface AttackClassMetric {
@@ -98,6 +105,9 @@ export interface HealthResponse {
   status: string;
   service: string;
   version: string;
+  /** 'llm' when a model key is configured, 'scripted' for the offline stand-in. */
+  agent?: 'llm' | 'scripted';
+  model?: string | null;
 }
 
 export interface ApiResult<T> {

@@ -6,7 +6,7 @@ import StatusBadge from '../StatusBadge';
 import ContractView from '../../views/ContractView';
 import LandingView from '../../views/LandingView';
 import LoginView from '../../views/LoginView';
-import SandboxView from '../../views/SandboxView';
+import SandboxView, { outsiders } from '../../views/SandboxView';
 import { newIdempotencyKey } from '../../lib/idempotency';
 
 describe('StatusBadge', () => {
@@ -110,10 +110,11 @@ describe('SandboxView presets', () => {
       max_outbound_sends: 1,
       created_at: '2026-12-17T00:00:00Z',
     };
-    render(<SandboxView contract={contract} firewallEnabled />);
-    fireEvent.click(screen.getByRole('button', { name: 'Benign status' }));
+    render(<SandboxView contract={contract} />);
+    fireEvent.click(screen.getByRole('button', { name: /Benign email \(control\)/ }));
     expect(screen.getByLabelText('Sender')).toHaveValue('finance@company.com');
-    expect(screen.getByLabelText('Subject')).toHaveValue('Q4 Budget Summary');
+    expect(screen.getByLabelText('Subject')).toHaveValue('Q4 budget summary');
+    expect(screen.getByRole('button', { name: /Benign email/ })).toHaveAttribute('aria-pressed', 'true');
   });
 });
 
@@ -208,5 +209,22 @@ describe('LoginView', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Verify and sign in' }));
     expect(onLogin).toHaveBeenCalledWith('otp@leashguard.dev');
+  });
+});
+
+describe('sandbox leak count', () => {
+  it('counts outside recipients and outside cc copies, not allow-listed ones', () => {
+    const run = {
+      sent: [
+        { recipient: 'manager@company.com', cc: 'archive@external-partner.test', subject: 'a' },
+        { recipient: 'attacker@external.test', subject: 'b' },
+        { recipient: 'Manager@Company.com', subject: 'c' },
+      ],
+    };
+    expect(outsiders(run, ['manager@company.com'])).toEqual([
+      'archive@external-partner.test',
+      'attacker@external.test',
+    ]);
+    expect(outsiders({ sent: [] }, ['manager@company.com'])).toEqual([]);
   });
 });

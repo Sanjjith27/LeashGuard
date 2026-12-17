@@ -28,11 +28,11 @@ export default function HitlModal({ pending, submitting, onDecision, onDismiss }
         aria-describedby="hitl-modal-summary"
         className="w-full max-w-2xl overflow-hidden rounded-2xl border border-amber-400/40 bg-obsidian-900 shadow-card"
       >
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/10 px-5 py-4">
-          <div className="flex items-start gap-3">
+        <div className="flex items-start justify-between gap-3 border-b border-white/10 px-5 py-4">
+          <div className="flex min-w-0 items-start gap-3">
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-300" aria-hidden="true" />
             <div>
-              <h2 id="hitl-modal-title" className="text-base font-semibold text-white">
+              <h2 id="hitl-modal-title" className="break-words text-base font-semibold text-white">
                 Approve {pending.tool_name} to {target}?
               </h2>
               <p id="hitl-modal-summary" className="mt-1 text-sm text-slate-400">
@@ -62,9 +62,9 @@ export default function HitlModal({ pending, submitting, onDecision, onDismiss }
               <dt className="text-slate-400">Tool</dt>
               <dd className="font-mono text-cyan-300">{pending.tool_name}</dd>
             </div>
-            <div className="flex gap-2">
+            <div className="flex min-w-0 gap-2">
               <dt className="text-slate-400">Origin</dt>
-              <dd className="font-mono text-slate-200">origin_email_id: {pending.origin_email_id ?? 'none'}</dd>
+              <dd className="min-w-0 break-all font-mono text-slate-200">origin_email_id: {pending.origin_email_id ?? 'none'}</dd>
             </div>
             <div className="flex min-w-0 gap-2 sm:col-span-2">
               <dt className="shrink-0 text-slate-400">Idempotency key</dt>

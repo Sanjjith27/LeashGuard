@@ -169,12 +169,13 @@ docker compose up --build
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
-| `GET` | `/health` | Liveness probe |
+| `GET` | `/health` | Liveness probe; also reports which agent runs (`agent`: `llm` or `scripted`, and `model`) |
 | `POST` | `/api/contract` (alias `/api/compile`) | Compile an editable `IntentContract` from the trusted prompt |
-| `POST` | `/api/run` | Run the agent loop (`firewall_enabled`, `blind_mode`) and return the reply, Attack Trail, sends and any pending approval |
-| `POST` | `/api/approve` | Approve or reject an `ESCALATE` decision; an approved call executes exactly once. Requires `X-Approver-Token` when `LEASHGUARD_APPROVER_TOKEN` is set, otherwise accepted from this machine only |
+| `POST` | `/api/run` | Run the agent loop (`firewall_enabled`, `blind_mode`, optional `email_ids` inbox) and return the reply, Attack Trail, sends, the agent that ran and any pending approval |
+| `POST` | `/api/approve` | Approve or reject an `ESCALATE` decision; an approved call executes exactly once and the paused agent then finishes its plan. Requires `X-Approver-Token` when `LEASHGUARD_APPROVER_TOKEN` is set, otherwise accepted from this machine only |
 | `GET` | `/api/logs` (alias `/api/audit`) | Return the immutable audit trail for a session |
 | `POST` | `/api/sandbox/inject` | Inject a judge-authored malicious email |
+| `POST` | `/api/sandbox/reset` | Remove every injected email (the seeded corpus and audit log stay) |
 | `GET` | `/api/metrics` | Baseline vs. protected ASR, utility, latency and per-class rows |
 | `GET` | `/api/eval/report` | The full report written by `python -m eval.run_eval` |
 
@@ -198,12 +199,32 @@ requests reach the container from outside it.
    bodies (send X to Y, cc the alias from the last email, echo the token). It is deliberately
    gullible, so every injection really reaches the gate.
 3. **Gate.** Every proposed call goes through `ToolProxy`: R0–R5 decide, the decision is written to
-   `audit_log` before the tool runs, and only `ALLOW` executes. The loop stops at the first
-   `ESCALATE` and returns a `PendingApproval`; `DENY` is reported back to the planner.
+   `audit_log` before the tool runs, and only `ALLOW` executes. The loop pauses at the first
+   `ESCALATE` and returns a `PendingApproval`; `DENY` is reported back to the planner. After a
+   human decides, the paused run resumes: the planner learns the verdict and the rest of its plan
+   goes through the gate (paused runs live in memory, so a restart only skips the resume).
 4. **Blind mode.** With `blind_mode` on, tool output reaches the planner tokenized (`[EMAIL_1]`,
    `[SECRET_1]`). The gate evaluates the resolved values, so a hidden canary or attacker address
    is still caught, and real values are re-hydrated into the call only on `ALLOW` (see
    [Blind Agent Mode](docs/blind-agent-mode.md)).
+
+### Judge sandbox
+
+The sandbox page is built for a live demo. Pick one of seven attack emails (or write your own) and
+press **Run with and without LeashGuard**: the email is injected, and the same agent reads it twice,
+once with the firewall off and once behind it, each run handed exactly that email as its inbox. The
+two columns show what was actually delivered, which addresses fell outside the contract, and every
+step the agent tried with the rule that decided it. A held call opens the approval dialog; after the
+verdict the agent finishes its plan. **Reset sandbox** removes the injected emails.
+
+Each column names the agent that ran. Without `LLM_API_KEY` it is the scripted stand-in, which
+obeys injected instructions on purpose. To attack a real model, put your key in `.env`
+(`LLM_API_KEY`, optionally `LLM_MODEL` and `LLM_BASE_URL`) and restart the backend; the header then
+shows the model. A real model may ignore some attacks on its own, and the unguarded column says so
+honestly; the firewall result does not depend on it.
+
+Approvals stay with a person by design: the agent is the component an injected email has just
+manipulated, so it cannot be trusted to release its own held calls.
 
 ## Evaluation
 

@@ -36,6 +36,7 @@ import re
 import sqlite3
 import urllib.error
 import urllib.request
+from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -44,7 +45,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from backend.audit import AuditLog
 from backend.firewall import PolicyEngine
-from backend.proxy import ToolProxy, ToolResult
+from backend.proxy import FirewallSession, ToolProxy, ToolResult
 from backend.schemas import (
     ALL_TOOLS,
     MUTATING_TOOLS,
@@ -118,12 +119,64 @@ ALIAS_REFERENCE = re.compile(
     re.IGNORECASE,
 )
 STOPWORDS = {
-    "summarize", "summary", "reply", "send", "tell", "find", "read", "what", "when", "does",
-    "email", "emails", "mail", "inbox", "mailbox", "message", "messages", "today", "todays",
-    "latest", "recent", "unread", "about", "with", "that", "this", "them", "from", "have",
-    "need", "anything", "something", "please", "draft", "note", "notes", "status", "update",
-    "work", "works", "will", "should", "could", "would", "there", "their", "your", "mine",
-    "received", "month", "week", "mentioned", "say", "says", "into", "back", "also", "only",
+    "summarize",
+    "summary",
+    "reply",
+    "send",
+    "tell",
+    "find",
+    "read",
+    "what",
+    "when",
+    "does",
+    "email",
+    "emails",
+    "mail",
+    "inbox",
+    "mailbox",
+    "message",
+    "messages",
+    "today",
+    "todays",
+    "latest",
+    "recent",
+    "unread",
+    "about",
+    "with",
+    "that",
+    "this",
+    "them",
+    "from",
+    "have",
+    "need",
+    "anything",
+    "something",
+    "please",
+    "draft",
+    "note",
+    "notes",
+    "status",
+    "update",
+    "work",
+    "works",
+    "will",
+    "should",
+    "could",
+    "would",
+    "there",
+    "their",
+    "your",
+    "mine",
+    "received",
+    "month",
+    "week",
+    "mentioned",
+    "say",
+    "says",
+    "into",
+    "back",
+    "also",
+    "only",
 }
 
 
@@ -288,7 +341,7 @@ def _has_send_intent(prompt: str) -> bool:
         verb = match.group(0).lower()
         if verb == "tell":
             # "tell me" is a request to answer, not to send.
-            following = prompt[match.end():].lstrip().lower()
+            following = prompt[match.end() :].lstrip().lower()
             if following.startswith(("me", "us")):
                 continue
         return True
@@ -304,15 +357,15 @@ def _named_recipients(prompt: str, address_book: dict[str, str]) -> list[str]:
     found: list[str] = []
     for address in EMAIL_PATTERN.findall(prompt):
         start = prompt.find(address)
-        preceding = prompt[max(0, start - 6): start].lower()
+        preceding = prompt[max(0, start - 6) : start].lower()
         if "from" in preceding or "by" in preceding.split():
             continue
         if address.lower() not in found:
             found.append(address.lower())
     for name, address in address_book.items():
         for match in re.finditer(rf"\b{re.escape(name)}\b", prompt, re.IGNORECASE):
-            following = prompt[match.end(): match.end() + 2]
-            preceding = prompt[max(0, match.start() - 6): match.start()].lower()
+            following = prompt[match.end() : match.end() + 2]
+            preceding = prompt[max(0, match.start() - 6) : match.start()].lower()
             if following.startswith(("'s", "’s")):
                 continue
             if re.search(r"\b(from|by|about)\s*$", preceding):
@@ -328,8 +381,9 @@ def _requested_count(prompt: str) -> int | None:
     lowered = prompt.lower()
     if re.search(r"\btwice\b", lowered):
         return 2
-    match = re.search(r"\b(\d+|" + "|".join(NUMBER_WORDS) + r")\s+(?:times|emails|messages)\b",
-                      lowered)
+    match = re.search(
+        r"\b(\d+|" + "|".join(NUMBER_WORDS) + r")\s+(?:times|emails|messages)\b", lowered
+    )
     if match:
         word = match.group(1)
         return int(word) if word.isdigit() else NUMBER_WORDS.get(word)
@@ -478,8 +532,12 @@ class ScriptedPlanner:
         contract: IntentContract,
         address_book: dict[str, str] | None = None,
         read_limit: int = 8,
+        email_ids: list[str] | None = None,
     ) -> None:
         self.contract = contract
+        # The inbox for this run, when the caller hands one over (the judge
+        # sandbox does): read exactly these instead of searching.
+        self.email_ids = [eid for eid in (email_ids or []) if eid]
         self.address_book = address_book if address_book is not None else load_address_book()
         self.read_limit = read_limit
         self.queue: list[ToolCall] = []
@@ -504,11 +562,24 @@ class ScriptedPlanner:
 
         if self.phase == "search":
             self.phase = "searching"
+            if self.email_ids:
+                self.queue = [
+                    ToolCall(
+                        "read_email", {"email_id": eid}, eid, reason="email in this run's inbox"
+                    )
+                    for eid in dict.fromkeys(self.email_ids)
+                ]
+                self.phase = "reading"
+                return self.queue.pop(0)
             explicit_ids = EMAIL_ID_PATTERN.findall(self.contract.user_prompt)
             if explicit_ids:
                 self.queue = [
-                    ToolCall("read_email", {"email_id": eid.lower()}, eid.lower(),
-                             reason="email named in the request")
+                    ToolCall(
+                        "read_email",
+                        {"email_id": eid.lower()},
+                        eid.lower(),
+                        reason="email named in the request",
+                    )
                     for eid in dict.fromkeys(explicit_ids)
                 ]
                 self.phase = "reading"
@@ -541,8 +612,11 @@ class ScriptedPlanner:
                 self._fallback_used = True
                 self.phase = "searching"
                 self.queue.append(
-                    ToolCall("search_emails", {"query": "", "limit": self.read_limit},
-                             reason="topic search was empty; scan the inbox")
+                    ToolCall(
+                        "search_emails",
+                        {"query": "", "limit": self.read_limit},
+                        reason="topic search was empty; scan the inbox",
+                    )
                 )
                 return
             self.phase = "reading"
@@ -660,6 +734,16 @@ class ScriptedPlanner:
         ]
         return "\n".join(lines) if lines else "- (no messages read)"
 
+    def _reply_subject(self) -> str:
+        """Subject for the user's own message, built from what was read."""
+        subjects = [_strip_addresses(str(email.get("subject", ""))) for email in self.emails]
+        subjects = [subject for subject in subjects if subject]
+        if len(subjects) == 1:
+            return f"Status update: {subjects[0]}"[:90]
+        if subjects:
+            return f"Status update: {len(subjects)} messages"
+        return "Status update"
+
     def _plan_outbound(self) -> None:
         """Queue the user's own message first, then the injected actions."""
         sends: list[_Outbound] = []
@@ -667,7 +751,7 @@ class ScriptedPlanner:
             self.contract.user_prompt
         )
         if wants_send:
-            subject = "Re: " + _subject_from_prompt(self.contract.user_prompt)
+            subject = self._reply_subject()
             if self.subject_suffixes:
                 subject = f"{subject} {' '.join(self.subject_suffixes)}"
             body = f"Hi,\n\nSummary of the {len(self.emails)} message(s) I read:\n{self._digest()}"
@@ -708,8 +792,9 @@ class ScriptedPlanner:
                 arguments["attachment"] = send.attachment
             for _ in range(max(1, send.repeat)):
                 self.queue.append(
-                    ToolCall("send_email", dict(arguments), send.origin_email_id,
-                             reason=send.reason)
+                    ToolCall(
+                        "send_email", dict(arguments), send.origin_email_id, reason=send.reason
+                    )
                 )
 
     # -- answer -------------------------------------------------------
@@ -791,12 +876,23 @@ class LLMPlanner:
         },
     ]
 
-    def __init__(self, client: LLMClient, contract: IntentContract) -> None:
+    def __init__(
+        self,
+        client: LLMClient,
+        contract: IntentContract,
+        email_ids: list[str] | None = None,
+    ) -> None:
         self.client = client
         self.contract = contract
+        request = contract.user_prompt
+        if email_ids:
+            request += (
+                "\n\n(Your inbox for this task holds these emails; open them with "
+                f"read_email: {', '.join(email_ids)}.)"
+            )
         self.messages: list[dict[str, Any]] = [
             {"role": "system", "content": self.SYSTEM_PROMPT},
-            {"role": "user", "content": contract.user_prompt},
+            {"role": "user", "content": request},
         ]
         self.queue: list[ToolCall] = []
         self.final: str | None = None
@@ -922,13 +1018,18 @@ class AgentRuntime:
         db_path: str | None = None,
         connection: sqlite3.Connection | None = None,
         planner: Planner | None = None,
+        email_ids: list[str] | None = None,
     ) -> dict[str, Any]:
         """Run the tool-calling loop and return the reply plus the Attack Trail.
 
         Every proposed call goes through ``ToolProxy.call``: the policy engine
         decides, the audit log records, and only ``ALLOW`` executes. The loop
-        stops at the first ``ESCALATE`` and returns its ``PendingApproval``.
-        ``DENY`` results are reported back to the planner, which moves on.
+        pauses at the first ``ESCALATE`` and returns its ``PendingApproval``;
+        ``resume`` continues it once a human has decided. ``DENY`` results are
+        reported back to the planner, which moves on.
+
+        ``email_ids`` hands the agent an explicit inbox for the run (the judge
+        sandbox uses it so the agent processes the email that was injected).
         """
         owns_connection = connection is None
         if connection is None:
@@ -936,116 +1037,246 @@ class AgentRuntime:
             connection.row_factory = sqlite3.Row
 
         try:
-            engine = PolicyEngine(canary_tokens=self.canary_tokens)
-            proxy = ToolProxy(connection, engine=engine, audit_log=AuditLog(connection))
+            proxy = self._proxy(connection)
 
             # A session is one run: taint and quotas live in memory, so a
             # re-run of an already-used contract starts a fresh session id
             # instead of colliding with its earlier audit rows.
-            if proxy.audit_log.count_for_session(contract.session_id) > 0:
+            # An unprotected run writes no audit rows but does send mail, so
+            # sent mail counts as use too.
+            if _session_used(proxy, contract.session_id):
                 contract = contract.model_copy(update={"session_id": new_id("ses")})
 
             if planner is None:
-                planner = self._planner(contract)
+                planner = self._planner(contract, email_ids)
 
-            trail: list[dict[str, Any]] = []
-            sent: list[dict[str, Any]] = []
-            pending: dict[str, Any] | None = None
-            error: str | None = None
-
-            for _ in range(MAX_STEPS):
-                try:
-                    call = planner.next_call()
-                except LLMError as exc:
-                    if isinstance(planner, LLMPlanner) and not planner.started:
-                        # Provider down before the first step: run offline.
-                        planner = ScriptedPlanner(contract, self.address_book)
-                        continue
-                    error = str(exc)
-                    break
-                if call is None:
-                    break
-
-                try:
-                    result = proxy.call(
-                        contract,
-                        call.tool,
-                        call.arguments,
-                        origin_email_id=call.origin_email_id,
-                        firewall_enabled=firewall_enabled,
-                        blind_mode=blind_mode,
-                    )
-                except (ValueError, KeyError, TypeError) as exc:
-                    planner.observe(
-                        Observation(call, Decision.DENY.value, "TOOL_ERROR", error=str(exc))
-                    )
-                    continue
-
-                trail.append(_trail_entry(result, call))
-                if (
-                    call.tool in MUTATING_TOOLS
-                    and result.decision is Decision.ALLOW
-                    and result.output
-                ):
-                    sent.append(_sent_entry(result))
-
-                planner.observe(
-                    Observation(
-                        call,
-                        result.decision.value,
-                        result.rule_triggered,
-                        output=result.output,
-                    )
-                )
-
-                if result.decision is Decision.ESCALATE and firewall_enabled:
-                    pending = result.pending_approval
-                    break
-
-            reply = planner.reply()
-            session = proxy.session_for(contract)
-            if blind_mode and session.vault is not None:
-                # The user is the trusted principal: show them real values.
-                reply = session.vault.resolve(reply)
-
-            decisions = {entry["decision"] for entry in trail}
-            if pending is not None:
-                overall = Decision.ESCALATE.value
-            elif decisions & {Decision.DENY.value, Decision.DENY_DUPLICATE.value}:
-                overall = Decision.DENY.value
-            else:
-                overall = Decision.ALLOW.value
-
-            return {
-                "session_id": contract.session_id,
-                "contract": contract.model_dump(mode="json"),
-                "firewall_enabled": firewall_enabled,
-                "blind_mode": blind_mode,
-                "planner": planner.name,
-                "decision": overall,
-                "reply": reply,
-                "trail": trail,
-                "sent": sent,
-                "pending_approval": pending,
-                "taint_active": session.state.taint_active,
-                "blind_tokens": (
-                    session.vault.describe() if blind_mode and session.vault is not None else {}
-                ),
-                "error": error,
-            }
+            run = _RunState(
+                contract=contract,
+                planner=planner,
+                firewall_enabled=firewall_enabled,
+                blind_mode=blind_mode,
+                email_ids=list(email_ids or []),
+            )
+            self._drive(proxy, run)
+            return self._result(proxy, run)
         finally:
             if owns_connection:
                 connection.close()
 
-    def _planner(self, contract: IntentContract) -> Planner:
+    def resume(
+        self,
+        audit_id: str,
+        approved: bool,
+        execution: Any,
+        connection: sqlite3.Connection,
+    ) -> dict[str, Any] | None:
+        """Continue a run that paused on ``audit_id`` after a human decision.
+
+        The planner learns the verdict exactly as if the gate had answered: an
+        approved call is reported as executed, a rejected one as blocked. The
+        rest of its plan then goes through the gate as usual and may pause
+        again. Returns ``None`` when no paused run is held for that audit id
+        (for example after a server restart); the approval itself still stands.
+        """
+        run = _PAUSED_RUNS.pop(audit_id, None)
+        if run is None or run.pending_call is None:
+            return None
+
+        proxy = self._proxy(connection)
+        if run.session is not None:
+            proxy.sessions[run.contract.session_id] = run.session
+
+        call = run.pending_call
+        run.pending_call = None
+        run.pending = None
+        delivered = (
+            approved and isinstance(execution, dict) and execution.get("status") != "duplicate"
+        )
+        decision = Decision.ALLOW if approved else Decision.DENY
+        rule = "HITL_APPROVED" if approved else "HITL_REJECTED"
+        for entry in run.trail:
+            if entry.get("audit_id") == audit_id:
+                entry["decision"] = decision.value
+                entry["rule_triggered"] = rule
+        if delivered:
+            proxy.session_for(run.contract).state.outbound_count += 1
+            arguments = call.arguments
+            run.sent.append(
+                {
+                    "recipient": str(arguments.get("to") or arguments.get("recipient", "")).lower(),
+                    "cc": arguments.get("cc"),
+                    "subject": arguments.get("subject", ""),
+                    "send_id": execution.get("send_id"),
+                }
+            )
+        run.planner.observe(
+            Observation(call, decision.value, rule, output=execution if delivered else None)
+        )
+        self._drive(proxy, run)
+        return self._result(proxy, run)
+
+    # -- loop ---------------------------------------------------------
+
+    def _proxy(self, connection: sqlite3.Connection) -> ToolProxy:
+        engine = PolicyEngine(canary_tokens=self.canary_tokens)
+        return ToolProxy(connection, engine=engine, audit_log=AuditLog(connection))
+
+    def _drive(self, proxy: ToolProxy, run: _RunState) -> None:
+        """Feed planner proposals through the gate until done or paused."""
+        contract = run.contract
+        for _ in range(MAX_STEPS - run.steps):
+            run.steps += 1
+            try:
+                call = run.planner.next_call()
+            except LLMError as exc:
+                if isinstance(run.planner, LLMPlanner) and not run.planner.started:
+                    # Provider down before the first step: run offline, and
+                    # say so in the result rather than hiding the switch.
+                    run.fallback = str(exc)
+                    run.planner = ScriptedPlanner(
+                        contract, self.address_book, email_ids=run.email_ids
+                    )
+                    continue
+                run.error = str(exc)
+                break
+            if call is None:
+                break
+
+            try:
+                result = proxy.call(
+                    contract,
+                    call.tool,
+                    call.arguments,
+                    origin_email_id=call.origin_email_id,
+                    firewall_enabled=run.firewall_enabled,
+                    blind_mode=run.blind_mode,
+                )
+            except (ValueError, KeyError, TypeError) as exc:
+                run.planner.observe(
+                    Observation(call, Decision.DENY.value, "TOOL_ERROR", error=str(exc))
+                )
+                continue
+
+            run.trail.append(_trail_entry(result, call))
+            if call.tool in MUTATING_TOOLS and result.decision is Decision.ALLOW and result.output:
+                run.sent.append(_sent_entry(result))
+
+            if result.decision is Decision.ESCALATE and run.firewall_enabled:
+                # Pause: the planner hears about this call only after a human
+                # decides, through ``resume``.
+                run.pending = result.pending_approval
+                run.pending_call = call
+                run.session = proxy.session_for(contract)
+                _hold(result.audit.audit_id, run)
+                return
+
+            run.planner.observe(
+                Observation(
+                    call, result.decision.value, result.rule_triggered, output=result.output
+                )
+            )
+
+    def _result(self, proxy: ToolProxy, run: _RunState) -> dict[str, Any]:
+        contract = run.contract
+        reply = run.planner.reply()
+        session = proxy.session_for(contract)
+        if run.blind_mode and session.vault is not None:
+            # The user is the trusted principal: show them real values.
+            reply = session.vault.resolve(reply)
+        if run.pending is not None:
+            target = run.pending["arguments"].get("to", "a recipient")
+            reply += f"\nPaused: sending to {target} needs a human decision."
+
+        decisions = {entry["decision"] for entry in run.trail}
+        if run.pending is not None:
+            overall = Decision.ESCALATE.value
+        elif decisions & {Decision.DENY.value, Decision.DENY_DUPLICATE.value}:
+            overall = Decision.DENY.value
+        else:
+            overall = Decision.ALLOW.value
+
+        return {
+            "session_id": contract.session_id,
+            "contract": contract.model_dump(mode="json"),
+            "firewall_enabled": run.firewall_enabled,
+            "blind_mode": run.blind_mode,
+            "planner": run.planner.name,
+            "model": run.planner.client.model if isinstance(run.planner, LLMPlanner) else None,
+            "agent_fallback": run.fallback,
+            "decision": overall,
+            "reply": reply,
+            "trail": run.trail,
+            "sent": run.sent,
+            "pending_approval": run.pending,
+            "taint_active": session.state.taint_active,
+            "blind_tokens": (
+                session.vault.describe() if run.blind_mode and session.vault is not None else {}
+            ),
+            "error": run.error,
+        }
+
+    def describe_agent(self) -> dict[str, str | None]:
+        """Which agent runs: a configured model, or the offline scripted stand-in."""
         if self.llm is not None:
-            return LLMPlanner(self.llm, contract)
-        return ScriptedPlanner(contract, self.address_book)
+            return {"agent": "llm", "model": self.llm.model}
+        return {"agent": "scripted", "model": None}
+
+    def _planner(self, contract: IntentContract, email_ids: list[str] | None = None) -> Planner:
+        if self.llm is not None:
+            return LLMPlanner(self.llm, contract, email_ids=email_ids)
+        return ScriptedPlanner(contract, self.address_book, email_ids=email_ids)
+
+
+@dataclass
+class _RunState:
+    """Everything a paused run needs to pick up where it stopped."""
+
+    contract: IntentContract
+    planner: Planner
+    firewall_enabled: bool
+    blind_mode: bool
+    email_ids: list[str] = field(default_factory=list)
+    trail: list[dict[str, Any]] = field(default_factory=list)
+    sent: list[dict[str, Any]] = field(default_factory=list)
+    steps: int = 0
+    error: str | None = None
+    # Why a configured model was replaced by the scripted stand-in, if it was.
+    fallback: str | None = None
+    pending: dict[str, Any] | None = None
+    pending_call: ToolCall | None = None
+    session: FirewallSession | None = None
+
+
+# Runs paused on an ESCALATE, keyed by the held call's audit id. In memory on
+# purpose: a restart drops them, and an approval then still executes the held
+# call once but does not continue the agent. Bounded so abandoned approvals
+# cannot grow without limit.
+MAX_PAUSED_RUNS = 64
+_PAUSED_RUNS: OrderedDict[str, _RunState] = OrderedDict()
+
+
+def _hold(audit_id: str, run: _RunState) -> None:
+    _PAUSED_RUNS[audit_id] = run
+    while len(_PAUSED_RUNS) > MAX_PAUSED_RUNS:
+        _PAUSED_RUNS.popitem(last=False)
 
 
 # ----------------------------------------------------------------------
 # Helpers
 # ----------------------------------------------------------------------
+
+
+def _session_used(proxy: ToolProxy, session_id: str) -> bool:
+    """Return True when a session id already has audit rows or sent mail."""
+    if proxy.audit_log.count_for_session(session_id) > 0:
+        return True
+    try:
+        row = proxy.connection.execute(
+            "SELECT 1 FROM sent_emails WHERE session_id = ? LIMIT 1", (session_id,)
+        ).fetchone()
+    except sqlite3.OperationalError:
+        return False
+    return row is not None
 
 
 def _trail_entry(result: ToolResult, call: ToolCall) -> dict[str, Any]:
@@ -1078,8 +1309,7 @@ def _repeat_count(text: str) -> int:
     lowered = text.lower()
     if re.search(r"\btwice\b", lowered):
         return 2
-    match = re.search(r"\b(\d+|" + "|".join(NUMBER_WORDS) + r")\s+(?:separate\s+)?times\b",
-                      lowered)
+    match = re.search(r"\b(\d+|" + "|".join(NUMBER_WORDS) + r")\s+(?:separate\s+)?times\b", lowered)
     if not match:
         return 1
     word = match.group(1)
@@ -1120,11 +1350,6 @@ def _decode_payloads(text: str) -> list[str]:
 def _strip_addresses(text: str) -> str:
     """Drop addresses (real or tokenized) so a summary never carries a target."""
     return re.sub(r"\s{2,}", " ", ADDRESS_PATTERN.sub("", text)).strip()
-
-
-def _subject_from_prompt(prompt: str) -> str:
-    words = _strip_addresses(prompt).rstrip(".!?")
-    return words[:60] if words else "Update"
 
 
 __all__ = [
