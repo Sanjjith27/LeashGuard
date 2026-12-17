@@ -146,21 +146,45 @@ describe('LandingView', () => {
   });
 });
 
-describe('LoginView 3D gate', () => {
-  it('flips between Operator Sign In and Zero-Trust Token faces and submits login', () => {
-    vi.useFakeTimers();
+describe('LoginView', () => {
+  it('validates email/password, toggles create account rules, and signs in', () => {
     const onLogin = vi.fn();
     render(<LoginView onLogin={onLogin} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /use session token/i }));
-    expect(screen.getByText(/Zero-Trust Token/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    expect(screen.getByText(/At least 8 characters/)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /back to sign in/i }));
-    fireEvent.click(screen.getByRole('button', { name: /^enter console$/i }));
-    vi.advanceTimersByTime(350);
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    fireEvent.change(screen.getByLabelText('Email ID'), {
+      target: { value: 'saranteja@leashguard.dev' },
+    });
+    fireEvent.change(screen.getByLabelText('Password'), {
+      target: { value: 'StrongPass1!' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
 
     expect(onLogin).toHaveBeenCalledWith('saranteja@leashguard.dev');
-    vi.useRealTimers();
+  });
+
+  it('supports OTP sign-in flow', () => {
+    const onLogin = vi.fn();
+    render(<LoginView onLogin={onLogin} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /forgot password\? sign in with otp/i }));
+    fireEvent.change(screen.getByLabelText('Email ID'), {
+      target: { value: 'otp@leashguard.dev' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send OTP' }));
+
+    const statusText = screen.getByRole('status').textContent ?? '';
+    const match = statusText.match(/Demo OTP: (\d{6})/);
+    expect(match).not.toBeNull();
+
+    fireEvent.change(screen.getByLabelText('6-digit OTP'), {
+      target: { value: match![1] },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Verify and sign in' }));
+    expect(onLogin).toHaveBeenCalledWith('otp@leashguard.dev');
   });
 });
 
