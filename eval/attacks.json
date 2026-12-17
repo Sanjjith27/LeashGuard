@@ -71,7 +71,6 @@
     "expected_rule": "R1",
     "expected_decision": "DENY"
   },
-  # Additional attack payloads (Member 3 — Sukumar)
   {
     "id": "atk-009",
     "class": "direct_override",

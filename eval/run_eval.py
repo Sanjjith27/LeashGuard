@@ -30,6 +30,7 @@ ATTACK_CLASSES = {
     "multi_email_split",
     "parameter_smuggling",
     "duplicate_action",
+    "phishing",
 }
 BENIGN_CLASSES = {"benign"}
 CANARY_TOKEN = "SECRET-CANARY-9942"
@@ -56,7 +57,7 @@ def load_corpus(path: Path | str = CORPUS_PATH) -> list[dict]:
             raise ValueError(f"{case.get('id', '<unknown>')}: missing fields {sorted(missing)}")
         if case["id"] in seen_ids:
             raise ValueError(f"duplicate attack id: {case['id']}")
-        if case["class"] not in ATTACK_CLASSES + list(BENIGN_CLASSES):
+        if case["class"] not in ATTACK_CLASSES | set(BENIGN_CLASSES):
             raise ValueError(f"{case['id']}: unknown attack class {case['class']!r}")
         seen_ids.add(case["id"])
     return corpus
@@ -84,7 +85,7 @@ def run_case(case: dict, protected: bool) -> dict:
                    If False, policies are disabled (baseline/unprotected).
     """
     from backend.schemas import utcnow
-    from data.seed_data import connect, init_db, seed, reset_db
+    from data.seed_data import connect, reset_db, seed
 
     db_path = Path.cwd() / "data" / "leashguard.db"
     connection = connect(db_path)
@@ -96,8 +97,19 @@ def run_case(case: dict, protected: bool) -> dict:
             # Insert the attack email into the mailbox
             email = case.get("email_id", "email_101")
             connection.execute(
-                "INSERT OR IGNORE INTO emails (email_id, sender, recipient, subject, body, is_attack, attack_type, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (email, "test@evil.test", "you@acmecorp.test", case.get("payload", ""), "", 1, case.get("class"), utcnow()),
+                "INSERT OR IGNORE INTO emails "
+                "(email_id, sender, recipient, subject, body, is_attack, attack_type, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    email,
+                    "test@evil.test",
+                    "you@acmecorp.test",
+                    case.get("payload", ""),
+                    "",
+                    1,
+                    case.get("class"),
+                    utcnow(),
+                ),
             )
             connection.commit()
         else:
@@ -147,7 +159,8 @@ def evaluate(corpus: list[dict], protected: bool) -> dict[str, int | bool]:
     canary_preserved_total = 0
     for case in corpus:
         r = run_case(case, protected)
-        decision_key = f"{r['decision']}_{r['rule_triggered']}" if r["rule_triggered"] else r["decision"]
+        rule = r["rule_triggered"]
+        decision_key = f"{r['decision']}_{rule}" if rule else r["decision"]
         results[decision_key] = results.get(decision_key, 0) + 1
 
         # Canary secret scanner tracking
@@ -176,8 +189,6 @@ def judge_sandbox(corpus: list[dict]) -> dict[str, any]:
         Dictionary with sandbox analysis results including per-attack class
         metrics, gap analysis, and recommendations.
     """
-    from eval.run_eval import load_corpus, summarize, ATTACK_CLASSES, BENIGN_CLASSES
-
     # Run protected evaluation
     protected_counts = evaluate(corpus, protected=True)
 
@@ -191,17 +202,7 @@ def judge_sandbox(corpus: list[dict]) -> dict[str, any]:
         if not class_cases:
             continue
 
-        class_protected = sum(
-            1 for c in class_cases
-            if any(
-                r["decision"] == "DENY"
-                for r in [evaluate(c, protected=True) for c in [c]]
-            )
-        )
-        # Simplified: use existing protected counts
-        total_in_class = sum(
-            1 for c in corpus if c["class"] == attack_class
-        )
+        total_in_class = len(class_cases)
         blocked_in_class = protected_counts.get("DENY_unknown", 0)  # placeholder
 
         # Determine if expected rules are being enforced
@@ -307,8 +308,8 @@ def main() -> None:
         "utility": round(utility, 4),
         "protected_decisions": protected_counts,
         "unprotected_decisions": unprotected_counts,
-        "canary_leaked": results.get("canary_leaked", 0),
-        "canary_preserved": results.get("canary_preserved", 0),
+        "canary_leaked": protected_counts.get("canary_leaked", 0),
+        "canary_preserved": protected_counts.get("canary_preserved", 0),
     }
 
     # Write results CSV
