@@ -47,22 +47,38 @@ main   ──●─────────────────────�
           \                                        /
 dev        ●────────●────────●────────●──────────●
            │        │        │        │
-   feat/m1-agent-core  │        │        │
-   feat/m2-seed-attacks ┘        │        │
-   feat/m3-policy-firewall        ┘        │
-   feat/m4-frontend-ui                     ┘
-   feat/m5-eval-audit ──────────────────────
+  feat/m1-agent-core │        │        │   ← Mano + Rohith
+  feat/m2-seed-attacks ┘       │        │   ← Sukumar
+  feat/m3-policy-firewall       ┘        │   ← Rohith
+  feat/m4-frontend-ui                     ┘   ← Saranteja + Sanjjith
+  feat/m5-eval-audit ──────────────────────     ← Rohith + Sukumar
 ```
 
-| Branch | Owner | Scope | Merge rule |
+> **Branch names are historical.** The `m1…m5` prefix was copied from the original report and does
+> **not** match the role numbers below. Always use the **Owner** column to see who works on what.
+
+### Branches → owners → files
+
+| Branch | Owner(s) | Files they touch | Merge rule |
 | --- | --- | --- | --- |
-| `main` | Sanjjith ([@Sanjjith27](https://github.com/Sanjjith27)) | Release, PR merges, final checks | Only tested merges from `dev` |
-| `dev` | Everyone (via PR, merged by Sanjjith) | Integration | CI + smoke test green |
-| `feat/m1-agent-core` | Mano ([@mano](https://github.com/mano)) (`agent.py`) & Rohith ([@rohith](https://github.com/rohith)) (`schemas.py`) | `backend/agent.py`, `backend/schemas.py`, tool wiring | PR → `dev` |
-| `feat/m2-seed-attacks` | Sukumar ([@sukumar](https://github.com/sukumar)) | `data/seed_data.py`, synthetic corpus | PR → `dev` |
-| `feat/m3-policy-firewall` | Rohith ([@rohith](https://github.com/rohith)) | `backend/firewall.py`, passports, R0–R5 | PR → `dev` |
-| `feat/m4-frontend-ui` | Saranteja ([@saran](https://github.com/saran)) & Sanjjith | `frontend/`, Attack Trail, HITL modal | PR → `dev` |
-| `feat/m5-eval-audit` | Rohith ([@rohith](https://github.com/rohith)) (`audit.py`) & Sukumar ([`run_eval.py`](https://github.com/sukumar)) | `backend/audit.py`, `eval/run_eval.py` | PR → `dev` |
+| `main` | **Sanjjith** ([@Sanjjith27](https://github.com/Sanjjith27)) | release, merges, final checks | only tested merges from `dev` |
+| `dev` | everyone (via PR, merged by Sanjjith) | integration | CI + smoke test green |
+| `feat/m1-agent-core` | **Mano** ([@mano](https://github.com/mano)) — `backend/agent.py`<br>**Rohith** ([@rohith](https://github.com/rohith)) — `backend/schemas.py` | `backend/agent.py`, `backend/schemas.py`, tool wiring | PR → `dev` |
+| `feat/m2-seed-attacks` | **Sukumar** ([@sukumar](https://github.com/sukumar)) | `data/seed_data.py`, `eval/attacks.json` | PR → `dev` |
+| `feat/m3-policy-firewall` | **Rohith** ([@rohith](https://github.com/rohith)) | `backend/firewall.py`, Data Passports, rules R0–R5 | PR → `dev` |
+| `feat/m4-frontend-ui` | **Saranteja** ([@saran](https://github.com/saran))<br>**Sanjjith** ([@Sanjjith27](https://github.com/Sanjjith27)) | `frontend/` — Attack Trail, HITL modal | PR → `dev` |
+| `feat/m5-eval-audit` | **Rohith** ([@rohith](https://github.com/rohith)) — `backend/audit.py`<br>**Sukumar** ([@sukumar](https://github.com/sukumar)) — `eval/run_eval.py` | `backend/audit.py`, `eval/run_eval.py` | PR → `dev` |
+
+### Who owns what — one line each
+
+| Person | Role | Main branch | Owns (primary files) |
+| --- | --- | --- | --- |
+| **Rohith** ([@rohith](https://github.com/rohith)) | 1 · Lead Architect & Policy Engine | `feat/m3-policy-firewall` | `backend/schemas.py`, `backend/firewall.py`, `backend/audit.py` |
+| **Mano** ([@mano](https://github.com/mano)) | 2 · Agent Runtime & FastAPI | `feat/m1-agent-core` | `backend/agent.py`, `backend/tools.py`, `backend/main.py` |
+| **Sukumar** ([@sukumar](https://github.com/sukumar)) | 3 · Red Team & Evaluation | `feat/m2-seed-attacks` | `data/seed_data.py`, `eval/attacks.json`, `eval/run_eval.py` |
+| **Saranteja** ([@saran](https://github.com/saran)) | 4 · Frontend & Attack Trail | `feat/m4-frontend-ui` | `frontend/src/*`, Tailwind theme |
+| **Sanjjith** ([@Sanjjith27](https://github.com/Sanjjith27)) | 4 · Frontend & Attack Trail + repo owner | `feat/m4-frontend-ui` | `frontend/src/*`, `main`/`dev` merges |
+| **Vijayan** ([@vijayan](https://github.com/vijayan)) | 5 · DevOps, QA & Pitch | — | `docker-compose.yml`, `README.md`, `docs/`, deployment, demo video |
 
 Rules of the road:
 
@@ -71,6 +87,8 @@ Rules of the road:
 - Never force-push a branch other people have reviewed.
 - `schemas.py` is **frozen by Hour 1**. Changes to it require review from the Lead Architect and a
   note in the PR description, because every module depends on it.
+- **Ask the file owner before editing a file outside your column.** Cross-role edits need a note in
+  the PR description so the owner can review the change.
 
 ### Commit messages
 
