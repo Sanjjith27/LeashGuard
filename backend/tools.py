@@ -8,7 +8,15 @@ SQLite mailbox created by ``data.seed_data``.
 from __future__ import annotations
 
 import sqlite3
+import uuid
+from datetime import datetime, timezone
 from typing import Any
+
+from backend.schemas import compute_idempotency_key
+
+EMAIL_COLUMNS = (
+    "email_id, sender, recipient, subject, body, is_attack, attack_type, created_at"
+)
 
 
 class MailboxTools:
@@ -19,11 +27,23 @@ class MailboxTools:
 
     def read_email(self, email_id: str) -> dict[str, Any]:
         """Return one email. Reading external content taints the session."""
-        raise NotImplementedError("read_email is implemented by Member 2")
+        cursor = self.connection.execute(
+            f"SELECT {EMAIL_COLUMNS} FROM emails WHERE email_id = ?",  # noqa: S608
+            (email_id,),
+        )
+        row = cursor.fetchone()
+        if row is None:
+            raise ValueError(f"Email {email_id} not found")
+        return dict(row)
 
     def search_emails(self, query: str, limit: int = 5) -> list[dict[str, Any]]:
         """Search the mailbox by sender, subject or body substring."""
-        raise NotImplementedError("search_emails is implemented by Member 2")
+        cursor = self.connection.execute(
+            f"SELECT {EMAIL_COLUMNS} FROM emails "  # noqa: S608
+            "WHERE sender LIKE ? OR subject LIKE ? OR body LIKE ? LIMIT ?",
+            (f"%{query}%", f"%{query}%", f"%{query}%", limit),
+        )
+        return [dict(row) for row in cursor.fetchall()]
 
     def send_email(
         self,
@@ -31,10 +51,40 @@ class MailboxTools:
         subject: str,
         body: str,
         attachment: str | None = None,
+        session_id: str | None = None,
     ) -> dict[str, Any]:
         """Persist an outbound email.
 
         Must only be reachable through the policy gate. Implementations must
         honour the UNIQUE ``idempotency_key`` constraint on ``sent_emails``.
         """
-        raise NotImplementedError("send_email is implemented by Member 2")
+        if session_id is None:
+            session_row = self.connection.execute(
+                "SELECT session_id FROM audit_log ORDER BY created_at DESC LIMIT 1"
+            ).fetchone()
+            session_id = session_row["session_id"] if session_row else uuid.uuid4().hex
+
+        idempotency_key = compute_idempotency_key(
+            session_id,
+            "send_email",
+            {"recipient": recipient, "subject": subject, "body": body},
+        )
+
+        send_id = uuid.uuid4().hex
+        self.connection.execute(
+            """INSERT INTO sent_emails
+               (send_id, session_id, idempotency_key, recipient, subject, body, attachment, sent_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                send_id,
+                session_id,
+                idempotency_key,
+                recipient.lower(),
+                subject,
+                body,
+                attachment,
+                datetime.now(timezone.utc).isoformat(),
+            ),
+        )
+        self.connection.commit()
+        return {"send_id": send_id, "idempotency_key": idempotency_key, "status": "sent"}
