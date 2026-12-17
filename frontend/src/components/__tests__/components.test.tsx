@@ -7,6 +7,7 @@ import ContractView from '../../views/ContractView';
 import LandingView from '../../views/LandingView';
 import LoginView from '../../views/LoginView';
 import SandboxView from '../../views/SandboxView';
+import StoriesView from '../../views/StoriesView';
 import { newIdempotencyKey } from '../../lib/idempotency';
 
 describe('StatusBadge', () => {
@@ -160,5 +161,20 @@ describe('LoginView 3D gate', () => {
 
     expect(onLogin).toHaveBeenCalledWith('saranteja@leashguard.dev');
     vi.useRealTimers();
+  });
+});
+
+describe('StoriesView', () => {
+  it('filters stories by industry and opens case study modal', () => {
+    render(<StoriesView />);
+    expect(screen.getByText(/Meridian Pay/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'DevTools' }));
+    expect(screen.getByText('Kestrel DevTools')).toBeInTheDocument();
+    expect(screen.queryByText(/Meridian Pay/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /read kestrel devtools story/i }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByText('R5 • Duplicate Guard')).toBeInTheDocument();
   });
 });

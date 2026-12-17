@@ -14,7 +14,7 @@ import PassportChip from '../components/PassportChip';
 import StatusBadge from '../components/StatusBadge';
 import type { Decision, IntentContract } from '../lib/api';
 
-export type AppTab = 'landing' | 'contract' | 'sandbox' | 'benchmarks';
+export type AppTab = 'landing' | 'contract' | 'sandbox' | 'benchmarks' | 'stories';
 
 interface LandingViewProps {
   firewallEnabled: boolean;

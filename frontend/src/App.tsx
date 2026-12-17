@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Shield, ShieldOff, FileText, Terminal, BarChart3, Home, LogOut } from 'lucide-react';
+import { Shield, ShieldOff, FileText, Terminal, BarChart3, Home, LogOut, BookOpen } from 'lucide-react';
 import { checkHealth, type IntentContract } from './lib/api';
 import BenchmarksView from './views/BenchmarksView';
 import ContractView from './views/ContractView';
 import LandingView, { type AppTab } from './views/LandingView';
 import LoginView from './views/LoginView';
 import SandboxView from './views/SandboxView';
+import StoriesView from './views/StoriesView';
 
 const INITIAL_CONTRACT: IntentContract = {
   session_id: 'ses_draft_001',
@@ -37,6 +38,7 @@ export default function App() {
     { id: 'contract', label: 'Contract', icon: FileText },
     { id: 'sandbox', label: 'Judge Sandbox', icon: Terminal },
     { id: 'benchmarks', label: 'Benchmarks', icon: BarChart3 },
+    { id: 'stories', label: 'Stories', icon: BookOpen },
   ];
 
   return (
@@ -142,6 +144,7 @@ export default function App() {
           <SandboxView contract={contract} firewallEnabled={firewallEnabled} />
         )}
         {activeTab === 'benchmarks' && <BenchmarksView />}
+        {activeTab === 'stories' && <StoriesView />}
       </main>
 
       <footer className="border-t border-slate-200 bg-white">
