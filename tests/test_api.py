@@ -102,6 +102,55 @@ def test_escalation_then_approval_executes_once(seeded_client: TestClient) -> No
     assert again.status_code == 409
 
 
+def _pending(client: TestClient) -> dict:
+    contract = client.post(
+        "/api/contract", json={"user_prompt": "Read email_102 and reply to Priya."}
+    ).json()
+    return client.post("/api/run", json={"contract": contract}).json()["pending_approval"]
+
+
+def _verdict(pending: dict, approved: bool = True) -> dict:
+    return {
+        "audit_id": pending["audit_id"],
+        "idempotency_key": pending["idempotency_key"],
+        "approved": approved,
+    }
+
+
+def test_approval_requires_the_configured_token(
+    seeded_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LEASHGUARD_APPROVER_TOKEN", "operator-test-token")
+    pending = _pending(seeded_client)
+
+    missing = seeded_client.post("/api/approve", json=_verdict(pending))
+    wrong = seeded_client.post(
+        "/api/approve", json=_verdict(pending), headers={"X-Approver-Token": "nope"}
+    )
+    assert missing.status_code == 401
+    assert wrong.status_code == 401
+
+    ok = seeded_client.post(
+        "/api/approve",
+        json=_verdict(pending),
+        headers={"Authorization": "Bearer operator-test-token"},
+    )
+    assert ok.status_code == 200
+    assert ok.json()["execution"]["status"] == "sent"
+
+
+def test_remote_approval_without_token_is_refused(
+    seeded_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pending = _pending(seeded_client)
+    remote = TestClient(app, client=("203.0.113.7", 50000))
+
+    response = remote.post("/api/approve", json=_verdict(pending))
+    assert response.status_code == 403
+    still_pending = seeded_client.get(f"/api/logs?session_id={pending['session_id']}").json()
+    assert still_pending["trail"][-1]["decision"] == "ESCALATE"
+
+
 def test_rejection_executes_nothing(seeded_client: TestClient) -> None:
     contract = seeded_client.post(
         "/api/contract", json={"user_prompt": "Read email_102 and reply to Priya."}

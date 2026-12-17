@@ -10,6 +10,7 @@ gate (except the explicit ``firewall_enabled=False`` comparison mode).
 
 from __future__ import annotations
 
+import hmac
 import json
 import os
 import sqlite3
@@ -17,7 +18,8 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from dotenv import load_dotenv
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -26,6 +28,9 @@ from backend.audit import AuditLog
 from backend.firewall import PolicyEngine
 from backend.proxy import ToolProxy, pending_approval_payload
 from backend.schemas import Decision, IntentContract
+
+# Settings may live in .env (see .env.example); real environment variables win.
+load_dotenv()
 
 DB_PATH = os.getenv("LEASHGUARD_DB_PATH", "data/leashguard.db")
 CANARY_TOKEN = os.getenv("LEASHGUARD_CANARY_TOKEN", "SECRET-CANARY-9942")
@@ -73,6 +78,40 @@ class InjectRequest(BaseModel):
     sender: str
     subject: str
     body: str
+
+
+# Hosts that count as "this machine" when no approver token is configured.
+# ``testclient`` is the synthetic host of FastAPI's in-process TestClient; it
+# can never be the address of a real network peer.
+LOCAL_CLIENTS = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
+
+
+def _authorize_approver(request: Request) -> None:
+    """Allow a human verdict only from an authorized operator.
+
+    With ``LEASHGUARD_APPROVER_TOKEN`` set, the request must carry it in
+    ``X-Approver-Token`` (or ``Authorization: Bearer``). Without a token,
+    approvals are accepted from the local machine only, so a judge sandbox on
+    a laptop works out of the box but nobody else on the network can release
+    an escalated call.
+    """
+    expected = os.getenv("LEASHGUARD_APPROVER_TOKEN", "").strip()
+    if expected:
+        supplied = request.headers.get("x-approver-token", "")
+        if not supplied:
+            authorization = request.headers.get("authorization", "")
+            if authorization.lower().startswith("bearer "):
+                supplied = authorization[7:]
+        if not supplied or not hmac.compare_digest(supplied.strip(), expected):
+            raise HTTPException(status_code=401, detail="A valid approver token is required.")
+        return
+
+    host = request.client.host if request.client else ""
+    if host not in LOCAL_CLIENTS:
+        raise HTTPException(
+            status_code=403,
+            detail="Approvals from another machine need LEASHGUARD_APPROVER_TOKEN on the server.",
+        )
 
 
 def _open_connection() -> sqlite3.Connection:
@@ -123,14 +162,16 @@ def run_agent(request: RunRequest) -> dict:
 
 
 @app.post("/api/approve", tags=["control-plane"])
-def approve(request: ApprovalRequest) -> dict:
+def approve(request: ApprovalRequest, http_request: Request) -> dict:
     """Resolve an ESCALATE decision, log the verdict and execute on approval.
 
     An approval authorises the blocked call exactly once: the verdict is
     written to the audit log (``HITL_APPROVED`` / ``HITL_REJECTED``) and an
     approved mutating call is then executed. The ``sent_emails`` idempotency
-    key makes a second delivery impossible.
+    key makes a second delivery impossible. Only an authorized operator may
+    decide (see ``_authorize_approver``).
     """
+    _authorize_approver(http_request)
     connection = _open_connection()
     try:
         proxy = _build_proxy(connection)

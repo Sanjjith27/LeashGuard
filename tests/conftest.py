@@ -13,3 +13,6 @@ def _offline_llm(monkeypatch: pytest.MonkeyPatch) -> None:
     ``LLM_API_KEY`` forces the deterministic compiler and scripted planner.
     """
     monkeypatch.setenv("LLM_API_KEY", "")
+    # Approval tests opt in to a token explicitly; an empty value (not an unset
+    # one) also stops load_dotenv from pulling a developer's token back in.
+    monkeypatch.setenv("LEASHGUARD_APPROVER_TOKEN", "")
