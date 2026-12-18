@@ -580,7 +580,6 @@ export default function App() {
             {activeTab === 'sandbox' && (
               <SandboxView
                 contract={contract}
-                firewallEnabled={firewallEnabled}
                 onSessionChange={(sessionId) =>
                   setContract((current) => ({ ...current, session_id: sessionId }))
                 }

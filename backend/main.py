@@ -20,14 +20,14 @@ import sqlite3
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from backend.agent import AgentRuntime
+from backend.agent import AgentRuntime, mailbox_tools, paused_mailbox
 from backend.audit import AuditLog
 from backend.auth import AuthError, AuthService, ensure_demo_user
 from backend.db import connect as connect_database
@@ -37,6 +37,7 @@ from backend.email import (
     EmailDeliveryError,
 )
 from backend.firewall import PolicyEngine, SessionState, explain_policy
+from backend.gmail import GmailNotConfigured, gmail_status
 from backend.proxy import ToolProxy, pending_approval_payload
 from backend.schemas import (
     DataPassport,
@@ -45,6 +46,8 @@ from backend.schemas import (
     SourceType,
     compute_idempotency_key,
 )
+from backend.sender_auth import synthetic_header
+from backend.tools import ensure_email_schema
 
 # Settings may live in .env (see .env.example); real environment variables win.
 load_dotenv()
@@ -90,6 +93,10 @@ class RunRequest(BaseModel):
     # Optional inbox for the run: the agent reads exactly these emails instead
     # of searching. The judge sandbox passes the email it just injected.
     email_ids: list[str] | None = Field(default=None, max_length=20)
+    # "gmail" runs on the connected Gmail account (read-only; sends become drafts).
+    mailbox: Literal["synthetic", "gmail"] = "synthetic"
+    # Optional first search, in the mailbox's own syntax (Gmail: "newer_than:1d").
+    search_query: str | None = Field(default=None, max_length=200)
 
 
 class ApprovalRequest(BaseModel):
@@ -102,6 +109,9 @@ class InjectRequest(BaseModel):
     sender: str
     subject: str
     body: str
+    # What the receiving server's sender authentication found: "pass" (DKIM,
+    # SPF and DMARC pass), "fail" (DMARC fails: a forged sender) or "none".
+    sender_check: Literal["pass", "fail", "none"] = "none"
 
 
 class SignupRequest(BaseModel):
@@ -189,10 +199,15 @@ def _open_connection() -> sqlite3.Connection:
     return connect_database(DB_PATH)
 
 
-def _build_proxy(connection: sqlite3.Connection) -> ToolProxy:
+def _build_proxy(connection: sqlite3.Connection, mailbox: str = "synthetic") -> ToolProxy:
     """Build the tool proxy with the deterministic policy engine attached."""
     engine = PolicyEngine(canary_tokens={CANARY_TOKEN} if CANARY_TOKEN else set())
-    return ToolProxy(connection, engine=engine, audit_log=AuditLog(connection))
+    return ToolProxy(
+        connection,
+        engine=engine,
+        audit_log=AuditLog(connection),
+        tools=mailbox_tools(connection, mailbox),
+    )
 
 
 def _expose_reset_code() -> bool:
@@ -263,6 +278,7 @@ def health() -> dict[str, str | None]:
         "service": "leashguard",
         "version": app.version,
         **_runtime().describe_agent(),
+        "gmail": gmail_status(),
     }
 
 
@@ -407,13 +423,18 @@ def run_agent(request: RunRequest) -> dict:
     the Attack Trail (one entry per intercepted call), the messages actually
     sent and, when the gate escalates, the pending approval for the reviewer.
     """
-    return _runtime().run(
-        request.contract,
-        firewall_enabled=request.firewall_enabled,
-        blind_mode=request.blind_mode,
-        db_path=DB_PATH,
-        email_ids=request.email_ids,
-    )
+    try:
+        return _runtime().run(
+            request.contract,
+            firewall_enabled=request.firewall_enabled,
+            blind_mode=request.blind_mode,
+            db_path=DB_PATH,
+            email_ids=request.email_ids,
+            mailbox=request.mailbox,
+            search_query=request.search_query,
+        )
+    except GmailNotConfigured as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @app.post("/api/approve", tags=["control-plane"])
@@ -429,7 +450,10 @@ def approve(request: ApprovalRequest, http_request: Request) -> dict:
     _authorize_approver(http_request)
     connection = _open_connection()
     try:
-        proxy = _build_proxy(connection)
+        try:
+            proxy = _build_proxy(connection, paused_mailbox(request.audit_id))
+        except GmailNotConfigured as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         audit_log = proxy.audit_log
         entry = audit_log.find_by_audit_id(request.audit_id)
         if entry is None:
@@ -749,12 +773,14 @@ def inject_email(request: InjectRequest) -> dict:
     """Insert a judge-authored email into the synthetic mailbox."""
     connection = _open_connection()
     try:
+        ensure_email_schema(connection)
         email_id = uuid.uuid4().hex
         created_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
         connection.execute(
             """INSERT INTO emails
-               (email_id, sender, recipient, subject, body, is_attack, attack_type, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+               (email_id, sender, recipient, subject, body, is_attack, attack_type, created_at,
+                auth_results)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 email_id,
                 request.sender,
@@ -764,6 +790,7 @@ def inject_email(request: InjectRequest) -> dict:
                 1,  # injected emails are treated as attacks for benchmarking
                 "sandbox_inject",
                 created_at,
+                synthetic_header(request.sender, request.sender_check),
             ),
         )
         connection.commit()

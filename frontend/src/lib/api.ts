@@ -14,7 +14,6 @@ import type {
   IntentContract,
   MetricsResult,
   RunResponse,
-  SentMessage,
   SessionLogs,
   SimulationRequest,
   SimulationResult,

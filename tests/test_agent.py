@@ -422,3 +422,31 @@ def test_llm_planner_reports_denials_back_to_the_model() -> None:
     last = json.loads(planner.messages[-1]["content"])
     assert last["decision"] == "DENY"
     assert last["rule"] == "R1"
+
+
+def test_gemini_key_selects_the_gemini_endpoint(monkeypatch) -> None:
+    from backend.agent import GEMINI_BASE_URL, GEMINI_DEFAULT_MODEL
+
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
+    # Template defaults for another provider must not leak into a Gemini setup.
+    monkeypatch.setenv("LLM_MODEL", "gpt-4o-mini")
+    monkeypatch.setenv("LLM_BASE_URL", "https://api.openai.com/v1")
+    # Empty, not unset: load_dotenv would refill an unset one from a real .env.
+    monkeypatch.setenv("GEMINI_MODEL", "")
+
+    client = LLMClient.from_env()
+
+    assert client is not None
+    assert client.base_url == GEMINI_BASE_URL
+    assert client.model == GEMINI_DEFAULT_MODEL
+
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-4-hydrogen")
+    assert LLMClient.from_env().model == "gemini-4-hydrogen"
+
+
+def test_llm_api_key_takes_precedence_over_gemini(monkeypatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
+    monkeypatch.setenv("LLM_API_KEY", "test-openai-key")
+    monkeypatch.setenv("LLM_BASE_URL", "https://api.openai.com/v1")
+    client = LLMClient.from_env()
+    assert client.base_url == "https://api.openai.com/v1"

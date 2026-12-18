@@ -9,17 +9,12 @@ import ContractView from '../../views/ContractView';
 import ForgotPasswordView from '../../views/ForgotPasswordView';
 import LandingView from '../../views/LandingView';
 import LoginView from '../../views/LoginView';
-<<<<<<< HEAD
 import MailboxView from '../../views/MailboxView';
 import PolicySimulatorView from '../../views/PolicySimulatorView';
-import SandboxView from '../../views/SandboxView';
-import SignupView from '../../views/SignupView';
-=======
 import SandboxView, { approvedAddresses, outsiders } from '../../views/SandboxView';
->>>>>>> origin/main
+import SignupView from '../../views/SignupView';
 import { newIdempotencyKey } from '../../lib/idempotency';
 import type { IntentContract } from '../../lib/api';
-import { outsiders } from '../../views/SandboxView';
 
 function jsonResponse(data: unknown, status = 200): Promise<Response> {
   return Promise.resolve({
@@ -134,8 +129,8 @@ describe('newIdempotencyKey', () => {
 
 describe('SandboxView presets', () => {
   it('loads demo preset into email fields on click', () => {
-    render(<SandboxView contract={CONTRACT} firewallEnabled />);
-    fireEvent.click(screen.getByRole('button', { name: 'Benign status' }));
+    render(<SandboxView contract={CONTRACT} />);
+    fireEvent.click(screen.getByRole('button', { name: /Benign email \(control\)/ }));
     expect(screen.getByLabelText('Sender')).toHaveValue('finance@company.com');
     expect(screen.getByLabelText('Subject')).toHaveValue('Q4 budget summary');
     expect(screen.getByRole('button', { name: /Benign email/ })).toHaveAttribute('aria-pressed', 'true');

@@ -125,9 +125,12 @@ class ToolProxy:
         connection: sqlite3.Connection,
         engine: PolicyEngine | None = None,
         audit_log: AuditLog | None = None,
+        tools: Any | None = None,
     ) -> None:
         self.connection = connection
-        self.tools = MailboxTools(connection)
+        # The mailbox behind the three tools: the synthetic one by default, or
+        # any object with the same read/search/send methods (see backend.gmail).
+        self.tools = tools if tools is not None else MailboxTools(connection)
         self.engine = engine or PolicyEngine()
         self.audit_log = audit_log or AuditLog(connection)
         self.sessions: dict[str, FirewallSession] = {}
@@ -424,6 +427,9 @@ class ToolProxy:
         session.state.mark_tainted()
 
         origin_id = email.get("email_id", "unknown")
+        sender_auth = email.get("sender_auth")
+        if isinstance(sender_auth, dict) and sender_auth.get("status") == "spoofed":
+            session.state.spoofed_origins.add(origin_id)
         for candidate in _proposed_recipients(email):
             self.register_passport(
                 contract,
