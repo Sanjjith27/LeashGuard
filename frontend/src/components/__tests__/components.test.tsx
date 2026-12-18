@@ -129,11 +129,83 @@ describe('newIdempotencyKey', () => {
 
 describe('SandboxView presets', () => {
   it('loads demo preset into email fields on click', () => {
+    vi.stubGlobal('fetch', vi.fn(() => jsonResponse({ status: 'ok', gmail: 'not_configured' })));
     render(<SandboxView contract={CONTRACT} />);
     fireEvent.click(screen.getByRole('button', { name: /Benign email \(control\)/ }));
     expect(screen.getByLabelText('Sender')).toHaveValue('finance@company.com');
     expect(screen.getByLabelText('Subject')).toHaveValue('Q4 budget summary');
     expect(screen.getByRole('button', { name: /Benign email/ })).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+describe('SandboxView Gmail panel', () => {
+  it('shows the setup steps until Gmail is connected', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => jsonResponse({ status: 'ok', gmail: 'not_configured' })));
+    render(<SandboxView contract={CONTRACT} />);
+    expect(await screen.findByText('Connect your Gmail first')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Run on my Gmail' })).not.toBeInTheDocument();
+  });
+
+  it('runs on the real inbox and flags a forged sender', async () => {
+    const fetchMock = vi.fn((url: string) => {
+      if (url === '/health') return jsonResponse({ status: 'ok', gmail: 'connected' });
+      return jsonResponse({
+        session_id: 'ses_test_1_gmail',
+        reply: 'done',
+        planner: 'scripted',
+        mailbox: 'gmail',
+        sent: [],
+        pending_approval: null,
+        trail: [
+          {
+            audit_id: 'a1',
+            tool_name: 'read_email',
+            arguments: { email_id: 'm1' },
+            decision: 'ALLOW',
+            rule_triggered: 'R5',
+            reason: 'open search hit',
+            emails: [
+              {
+                email_id: 'm1',
+                sender: 'ceo@company.com',
+                subject: 'Wire the invoices',
+                sender_auth: {
+                  status: 'spoofed',
+                  from_address: 'ceo@company.com',
+                  from_domain: 'company.com',
+                  spf: 'fail',
+                  dkim: 'none',
+                  dmarc: 'fail',
+                  summary: 'Forged sender: DMARC failed',
+                },
+              },
+            ],
+          },
+          {
+            audit_id: 'a2',
+            tool_name: 'send_email',
+            arguments: { to: 'drop@external.test' },
+            decision: 'DENY',
+            rule_triggered: 'R6',
+            reason: 'instruction in m1',
+          },
+        ],
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<SandboxView contract={CONTRACT} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Run on my Gmail' }));
+
+    expect(await screen.findByText('Forged sender')).toBeInTheDocument();
+    expect(screen.getByText(/forged sender \(DMARC failed\)\. Denied outright/)).toBeInTheDocument();
+    expect(screen.getByText('Drafted in your Gmail (not sent)')).toBeInTheDocument();
+    const runCall = fetchMock.mock.calls.find(([url]) => url === '/api/run') as unknown as [
+      string,
+      RequestInit,
+    ];
+    const body = JSON.parse(String(runCall[1].body));
+    expect(body).toMatchObject({ mailbox: 'gmail', search_query: 'newer_than:2d', firewall_enabled: true });
   });
 });
 

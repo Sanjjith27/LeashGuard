@@ -232,3 +232,10 @@ def test_a_failed_draft_is_reported_not_hidden(
     result = AgentRuntime(use_env_llm=False).run(contract, db_path=str(db), mailbox="gmail")
     assert "could not create the draft" in result["error"]
     assert result["sent"] == []
+
+
+def test_sign_in_uses_a_fixed_registrable_redirect(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("LEASHGUARD_GMAIL_AUTH_PORT", raising=False)
+    assert backend.gmail.redirect_uri() == "http://localhost:8765/"
+    monkeypatch.setenv("LEASHGUARD_GMAIL_AUTH_PORT", "9100")
+    assert backend.gmail.redirect_uri() == "http://localhost:9100/"

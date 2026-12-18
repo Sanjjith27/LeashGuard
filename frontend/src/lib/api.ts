@@ -220,7 +220,8 @@ export function runAgent(
   contract: IntentContract,
   firewallEnabled: boolean,
   blindMode = false,
-  emailIds?: string[]
+  emailIds?: string[],
+  options: { mailbox?: 'synthetic' | 'gmail'; searchQuery?: string } = {}
 ): Promise<ApiResult<RunResponse>> {
   return requestJson<RunResponse>('/api/run', {
     method: 'POST',
@@ -229,6 +230,8 @@ export function runAgent(
       firewall_enabled: firewallEnabled,
       blind_mode: blindMode,
       ...(emailIds && emailIds.length > 0 ? { email_ids: emailIds } : {}),
+      ...(options.mailbox ? { mailbox: options.mailbox } : {}),
+      ...(options.searchQuery ? { search_query: options.searchQuery } : {}),
     }),
   });
 }

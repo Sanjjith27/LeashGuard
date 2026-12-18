@@ -14,12 +14,14 @@ Setup (once):
 
 1. In Google Cloud Console, enable the Gmail API, create an OAuth client of type
    "Desktop app" and download its JSON as ``data/gmail_client_secret.json``.
+   A "Web application" client also works if ``http://localhost:8765/`` is one
+   of its authorized redirect URIs.
 2. ``pip install -r requirements-gmail.txt``
 3. ``python -m backend.gmail auth`` and sign in in the browser window it opens.
    The token is written to ``data/gmail_token.json`` (git-ignored).
 
 Paths can be changed with ``LEASHGUARD_GMAIL_CLIENT_SECRET`` and
-``LEASHGUARD_GMAIL_TOKEN``.
+``LEASHGUARD_GMAIL_TOKEN``; the sign-in port with ``LEASHGUARD_GMAIL_AUTH_PORT``.
 """
 
 from __future__ import annotations
@@ -48,6 +50,19 @@ SCOPES = [
 
 DEFAULT_CLIENT_SECRET = "data/gmail_client_secret.json"
 DEFAULT_TOKEN = "data/gmail_token.json"
+# The sign-in listens on one fixed port so the redirect URI can be registered.
+DEFAULT_AUTH_PORT = 8765
+
+
+def auth_port() -> int:
+    """The local port the one-time sign-in listens on."""
+    raw = os.getenv("LEASHGUARD_GMAIL_AUTH_PORT", "").strip()
+    return int(raw) if raw.isdigit() else DEFAULT_AUTH_PORT
+
+
+def redirect_uri() -> str:
+    """The address Google sends the browser back to after sign-in."""
+    return f"http://localhost:{auth_port()}/"
 MAX_BODY_CHARS = 20_000
 
 DRAFT_LEDGER_DDL = """
@@ -313,7 +328,11 @@ def authorize() -> Path:
     from google_auth_oauthlib.flow import InstalledAppFlow
 
     flow = InstalledAppFlow.from_client_secrets_file(str(secret), SCOPES)
-    credentials = flow.run_local_server(port=0, prompt="consent")
+    print(
+        f"Opening Google sign-in. If Google reports redirect_uri_mismatch, add "
+        f"{redirect_uri()} to the OAuth client's authorized redirect URIs."
+    )
+    credentials = flow.run_local_server(host="localhost", port=auth_port(), prompt="consent")
     token = token_path() or Path(DEFAULT_TOKEN)
     token.parent.mkdir(parents=True, exist_ok=True)
     token.write_text(credentials.to_json(), encoding="utf-8")
