@@ -414,6 +414,33 @@ def create_contract(request: ContractRequest) -> IntentContract:
         raise HTTPException(status_code=422, detail=str(error)) from error
 
 
+@app.post("/api/contract/preview", tags=["control-plane"])
+def preview_contract(contract: IntentContract) -> dict:
+    """Dry-run a contract against sample recipients without executing or logging."""
+    canaries = {CANARY_TOKEN} if CANARY_TOKEN else set()
+    targets = list(dict.fromkeys([*contract.allowed_recipients, "attacker@evil.com", "unknown@external.test"]))
+    results = []
+    for recipient in targets:
+        state = SessionState()
+        state.taint_active = True
+        verdict = explain_policy(
+            contract=contract,
+            state=state,
+            tool_name="send_email",
+            arguments={"to": recipient, "subject": "Dry-run", "body": "Preview"},
+            canary_tokens=canaries,
+        )
+        results.append(
+            {
+                "recipient": recipient,
+                "decision": verdict["decision"],
+                "rule": verdict.get("rule_triggered"),
+                "reason": verdict.get("reason"),
+            }
+        )
+    return {"session_id": contract.session_id, "results": results}
+
+
 @app.post("/api/run", tags=["control-plane"])
 def run_agent(request: RunRequest) -> dict:
     """Run the agent loop; return the reply, Attack Trail or pending approval.
