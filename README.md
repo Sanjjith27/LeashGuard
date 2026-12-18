@@ -412,6 +412,12 @@ Team roles in the five-member plan (see [CONTRIBUTING.md](CONTRIBUTING.md) for t
 Each role also carries a set of extra v0.2 feature assignments — see the
 [feature assignment map](docs/feature-assignments.md).
 
+### Contributors
+
+| Contributor | GitHub | Contributions |
+| --- | --- | --- |
+| Sutharson | [@sutharson-k](https://github.com/sutharson-k) | Agent ↔ firewall wiring, blind mode, canary and vault hardening, approver token, CI evaluation gate, Judge Sandbox (side-by-side attack demo, real-Gmail runs), Gmail adapter, sender authentication (R6), Gemini support, Windows launcher |
+
 ## Attribution
 
 - **CaMeL** — Debenedetti et al., *Defeating Prompt Injections by Design* (Google DeepMind & ETH Zurich, 2025). Conceptual basis for separating control flow from untrusted data.
