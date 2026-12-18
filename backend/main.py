@@ -418,7 +418,11 @@ def create_contract(request: ContractRequest) -> IntentContract:
 def preview_contract(contract: IntentContract) -> dict:
     """Dry-run a contract against sample recipients without executing or logging."""
     canaries = {CANARY_TOKEN} if CANARY_TOKEN else set()
-    targets = list(dict.fromkeys([*contract.allowed_recipients, "attacker@evil.com", "unknown@external.test"]))
+    targets = list(
+        dict.fromkeys(
+            [*contract.allowed_recipients, "attacker@evil.com", "unknown@external.test"]
+        )
+    )
     results = []
     for recipient in targets:
         state = SessionState()
