@@ -522,8 +522,8 @@ export default function App() {
                   {apiOnline === null ? 'Checking API' : apiOnline ? 'API online' : 'API offline'}
                 </span>
                 {apiOnline && agentLabel && (
-                  <span className="hidden text-sm text-slate-400 md:inline">
-                    Agent: <span className="text-slate-200">{agentLabel}</span>
+                  <span className="hidden whitespace-nowrap text-sm text-ink-muted md:inline">
+                    Agent: <span className="font-medium text-ink">{agentLabel}</span>
                   </span>
                 )}
 

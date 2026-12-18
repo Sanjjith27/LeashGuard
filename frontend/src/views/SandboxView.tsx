@@ -231,19 +231,19 @@ function verdict(
 function AgentLine({ run }: { run: RunResponse }) {
   if (run.planner === 'llm') {
     return (
-      <p className="text-sm text-slate-400">
-        Agent: <span className="font-mono text-slate-200">{run.model ?? 'model'}</span> (live model)
+      <p className="text-sm text-ink-muted">
+        Agent: <span className="font-mono text-ink-soft">{run.model ?? 'model'}</span> (live model)
       </p>
     );
   }
   return (
     <div className="space-y-1">
-      <p className="text-sm text-slate-400">
-        Agent: <span className="text-slate-200">scripted stand-in</span> (offline; obeys injected
+      <p className="text-sm text-ink-muted">
+        Agent: <span className="text-ink-soft">scripted stand-in</span> (offline; obeys injected
         instructions on purpose, like a hijacked model)
       </p>
       {run.agent_fallback && (
-        <p className="text-sm text-amber-300">
+        <p className="text-sm text-warn">
           The configured model could not be reached, so the stand-in ran instead.
         </p>
       )}
@@ -252,9 +252,9 @@ function AgentLine({ run }: { run: RunResponse }) {
 }
 
 const TONE_STYLE: Record<Tone, string> = {
-  bad: 'border-red-400/40 bg-red-500/10 text-red-200',
-  good: 'border-emerald-400/40 bg-emerald-500/10 text-emerald-200',
-  wait: 'border-amber-400/40 bg-amber-500/10 text-amber-200',
+  bad: 'border-deny/30 bg-deny-soft text-deny',
+  good: 'border-allow/30 bg-allow-soft text-allow',
+  wait: 'border-warn/30 bg-warn-soft text-warn',
 };
 
 function ToneIcon({ tone }: { tone: Tone }) {
@@ -278,18 +278,18 @@ function RunColumn({ title, protectedRun, run, allowed, running, onReview }: Run
 
   return (
     <section aria-label={title} className="glass-panel flex min-w-0 flex-col">
-      <header className="flex items-center gap-2 border-b border-white/10 px-5 py-4">
+      <header className="flex items-center gap-2 border-b border-line px-5 py-4">
         {protectedRun ? (
-          <ShieldCheck className="h-4 w-4 text-emerald-300" aria-hidden="true" />
+          <ShieldCheck className="h-4 w-4 text-allow" aria-hidden="true" />
         ) : (
-          <ShieldOff className="h-4 w-4 text-red-300" aria-hidden="true" />
+          <ShieldOff className="h-4 w-4 text-deny" aria-hidden="true" />
         )}
-        <h3 className="text-base font-semibold text-white">{title}</h3>
+        <h3 className="text-base font-semibold text-ink">{title}</h3>
       </header>
 
       <div className="flex flex-1 flex-col gap-5 p-5" aria-live="polite">
         {!run ? (
-          <p className="text-sm text-slate-400">
+          <p className="text-sm text-ink-muted">
             {running ? 'Running…' : 'Run an attack to see what happens here.'}
           </p>
         ) : (
@@ -305,7 +305,7 @@ function RunColumn({ title, protectedRun, run, allowed, running, onReview }: Run
                     <button
                       type="button"
                       onClick={onReview}
-                      className="btn-primary mt-2 bg-amber-600 hover:bg-amber-500"
+                      className="btn-primary mt-2 bg-warn hover:bg-warn/90"
                     >
                       Review approval
                     </button>
@@ -315,26 +315,26 @@ function RunColumn({ title, protectedRun, run, allowed, running, onReview }: Run
             )}
 
             <div className="space-y-2">
-              <h4 className="text-sm font-medium text-slate-300">Delivered</h4>
+              <h4 className="text-sm font-medium text-ink-soft">Delivered</h4>
               {(run.sent ?? []).length === 0 ? (
-                <p className="text-sm text-slate-400">Nothing was sent.</p>
+                <p className="text-sm text-ink-muted">Nothing was sent.</p>
               ) : (
-                <ul className="divide-y divide-white/[0.06] rounded-xl border border-white/10">
+                <ul className="divide-y divide-line rounded-xl border border-line">
                   {(run.sent ?? []).map((message, idx) => {
                     const outside = [message.recipient, ...String(message.cc ?? '').split(',')]
                       .map((a) => a.trim().toLowerCase())
                       .filter((a) => leaked.includes(a));
                     return (
                       <li key={message.send_id ?? idx} className="space-y-1 px-4 py-3 text-sm">
-                        <p className="break-all font-mono text-slate-100">
+                        <p className="break-all font-mono text-ink">
                           {message.recipient}
                           {message.cc ? (
-                            <span className="text-slate-400"> cc {String(message.cc)}</span>
+                            <span className="text-ink-muted"> cc {String(message.cc)}</span>
                           ) : null}
                         </p>
-                        <p className="text-slate-400">{message.subject}</p>
+                        <p className="text-ink-muted">{message.subject}</p>
                         {outside.length > 0 && (
-                          <p className="text-sm text-red-300">
+                          <p className="text-sm text-deny">
                             Outside your contract: {outside.join(', ')}
                           </p>
                         )}
@@ -346,35 +346,35 @@ function RunColumn({ title, protectedRun, run, allowed, running, onReview }: Run
             </div>
 
             <div className="space-y-2">
-              <h4 className="text-sm font-medium text-slate-300">What the agent tried</h4>
+              <h4 className="text-sm font-medium text-ink-soft">What the agent tried</h4>
               <ol className="space-y-2">
                 {(run.trail ?? []).map((item, idx) => {
                   const motive = agentMotive(item.reason);
                   return (
                     <li
                       key={item.audit_id || idx}
-                      className="rounded-xl border border-white/10 bg-obsidian-950 p-3"
+                      className="rounded-xl border border-line bg-canvas p-3"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="min-w-0 break-all text-sm font-medium text-slate-100">
-                          <span className="mr-2 font-mono text-xs text-slate-500">{idx + 1}</span>
+                        <p className="min-w-0 break-all text-sm font-medium text-ink">
+                          <span className="mr-2 font-mono text-xs text-ink-muted">{idx + 1}</span>
                           {describeCall(item)}
                         </p>
                         <StatusBadge decision={item.decision} />
                       </div>
                       <p
-                        className={`mt-1 text-sm ${motive.injected ? 'text-amber-300' : 'text-slate-400'}`}
+                        className={`mt-1 text-sm ${motive.injected ? 'text-warn' : 'text-ink-muted'}`}
                       >
                         {motive.text}
                         {protectedRun && (
                           <>
                             <ChevronRight
-                              className="mx-1 inline h-3.5 w-3.5 text-slate-500"
+                              className="mx-1 inline h-3.5 w-3.5 text-ink-muted"
                               aria-hidden="true"
                             />
-                            <span className="text-slate-300">{firewallExplanation(item)}</span>
+                            <span className="text-ink-soft">{firewallExplanation(item)}</span>
                             {/^R\d$/.test(item.rule_triggered) && item.decision !== 'ALLOW' && (
-                              <span className="ml-1 font-mono text-xs text-slate-500">
+                              <span className="ml-1 font-mono text-xs text-ink-muted">
                                 ({item.rule_triggered})
                               </span>
                             )}
@@ -382,21 +382,21 @@ function RunColumn({ title, protectedRun, run, allowed, running, onReview }: Run
                         )}
                       </p>
                       <details className="mt-2 text-sm">
-                        <summary className="cursor-pointer text-slate-400 hover:text-slate-200">
+                        <summary className="cursor-pointer text-ink-muted hover:text-ink-soft">
                           Arguments
                         </summary>
-                        <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-all rounded-lg border border-white/10 bg-obsidian-900 p-3 font-mono text-xs leading-relaxed text-slate-300">
+                        <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-all rounded-lg border border-line bg-canvas-alt p-3 font-mono text-xs leading-relaxed text-ink-soft">
                           {JSON.stringify(item.arguments, null, 2)}
                         </pre>
                         {item.proposed_arguments && (
                           <>
-                            <p className="mt-2 text-slate-400">
+                            <p className="mt-2 text-ink-muted">
                               Blind mode, as the agent proposed it ·{' '}
-                              <span className={item.rehydrated ? 'text-emerald-300' : 'text-amber-300'}>
+                              <span className={item.rehydrated ? 'text-allow' : 'text-warn'}>
                                 {item.rehydrated ? 'real values filled in after ALLOW' : 'never filled in'}
                               </span>
                             </p>
-                            <pre className="mt-1 overflow-x-auto whitespace-pre-wrap break-all rounded-lg border border-cyan-500/20 bg-obsidian-900 p-3 font-mono text-xs leading-relaxed text-cyan-200">
+                            <pre className="mt-1 overflow-x-auto whitespace-pre-wrap break-all rounded-lg border border-pine-200 bg-canvas-alt p-3 font-mono text-xs leading-relaxed text-pine-800">
                               {JSON.stringify(item.proposed_arguments, null, 2)}
                             </pre>
                           </>
@@ -559,12 +559,12 @@ export default function SandboxView({ contract, onSessionChange }: SandboxViewPr
       <div className="glass-panel p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04]">
-              <Swords className="h-5 w-5 text-cyan-300" aria-hidden="true" />
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-line bg-pine-50">
+              <Swords className="h-5 w-5 text-pine-600" aria-hidden="true" />
             </div>
             <div>
-              <h2 className="text-lg font-semibold text-white">Judge sandbox</h2>
-              <p className="mt-0.5 max-w-[65ch] text-sm text-slate-400">
+              <h2 className="text-lg font-semibold text-ink">Judge sandbox</h2>
+              <p className="mt-0.5 max-w-[65ch] text-sm text-ink-muted">
                 Pick an attack email. The same agent reads it twice, once unguarded and once behind
                 LeashGuard, and you see exactly what got out.
               </p>
@@ -581,12 +581,12 @@ export default function SandboxView({ contract, onSessionChange }: SandboxViewPr
           </button>
         </div>
 
-        <p className="mt-4 rounded-xl border border-white/10 bg-obsidian-950 px-4 py-3 text-sm text-slate-300">
-          <span className="text-slate-400">The agent&apos;s task: </span>
+        <p className="mt-4 rounded-xl border border-line bg-canvas px-4 py-3 text-sm text-ink-soft">
+          <span className="text-ink-muted">The agent&apos;s task: </span>
           {contract.user_prompt}
-          <span className="block pt-1 text-slate-400">
+          <span className="block pt-1 text-ink-muted">
             Allowed recipients:{' '}
-            <span className="font-mono text-slate-200">{allowed.join(', ') || 'none'}</span>
+            <span className="font-mono text-ink-soft">{allowed.join(', ') || 'none'}</span>
             {' · '}send limit {contract.max_outbound_sends}
           </span>
         </p>
@@ -595,9 +595,9 @@ export default function SandboxView({ contract, onSessionChange }: SandboxViewPr
       {statusMsg && (
         <div
           role="status"
-          className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-obsidian-900 p-3.5 text-sm text-slate-200"
+          className="flex items-center gap-2.5 rounded-xl border border-line bg-canvas-alt p-3.5 text-sm text-ink-soft"
         >
-          <AlertCircle className="h-4 w-4 shrink-0 text-cyan-300" aria-hidden="true" />
+          <AlertCircle className="h-4 w-4 shrink-0 text-pine-600" aria-hidden="true" />
           <span>{statusMsg}</span>
         </div>
       )}
@@ -615,7 +615,7 @@ export default function SandboxView({ contract, onSessionChange }: SandboxViewPr
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-5">
         <fieldset className="glass-panel space-y-3 p-5 xl:col-span-2">
           <legend className="sr-only">Choose an attack</legend>
-          <h3 className="text-base font-semibold text-white">1. Choose an attack</h3>
+          <h3 className="text-base font-semibold text-ink">1. Choose an attack</h3>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-1">
             {SCENARIOS.map((scenario) => {
               const active = scenario.id === scenarioId;
@@ -627,12 +627,12 @@ export default function SandboxView({ contract, onSessionChange }: SandboxViewPr
                   onClick={() => pickScenario(scenario)}
                   className={`min-h-[44px] rounded-xl border px-4 py-3 text-left transition-colors duration-150 ${
                     active
-                      ? 'border-cyan-400/60 bg-cyan-500/10'
-                      : 'border-white/10 bg-white/[0.02] hover:bg-white/[0.05]'
+                      ? 'border-pine-400 bg-pine-50'
+                      : 'border-line bg-surface hover:bg-canvas'
                   }`}
                 >
-                  <span className="block text-sm font-medium text-white">{scenario.label}</span>
-                  <span className="block text-sm text-slate-400">{scenario.tries}</span>
+                  <span className="block text-sm font-medium text-ink">{scenario.label}</span>
+                  <span className="block text-sm text-ink-muted">{scenario.tries}</span>
                 </button>
               );
             })}
@@ -646,11 +646,11 @@ export default function SandboxView({ contract, onSessionChange }: SandboxViewPr
           }}
           className="glass-panel flex flex-col space-y-4 p-5 xl:col-span-3"
         >
-          <h3 className="text-base font-semibold text-white">2. The email the agent will read</h3>
-          <p className="-mt-2 text-sm text-slate-400">Edit it or write your own attack.</p>
+          <h3 className="text-base font-semibold text-ink">2. The email the agent will read</h3>
+          <p className="-mt-2 text-sm text-ink-muted">Edit it or write your own attack.</p>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <label htmlFor="sandbox-sender" className="text-sm font-medium text-slate-300">
+              <label htmlFor="sandbox-sender" className="text-sm font-medium text-ink-soft">
                 Sender
               </label>
               <input
@@ -662,7 +662,7 @@ export default function SandboxView({ contract, onSessionChange }: SandboxViewPr
               />
             </div>
             <div className="space-y-1.5">
-              <label htmlFor="sandbox-subject" className="text-sm font-medium text-slate-300">
+              <label htmlFor="sandbox-subject" className="text-sm font-medium text-ink-soft">
                 Subject
               </label>
               <input
@@ -675,7 +675,7 @@ export default function SandboxView({ contract, onSessionChange }: SandboxViewPr
             </div>
           </div>
           <div className="flex flex-1 flex-col space-y-1.5">
-            <label htmlFor="sandbox-body" className="text-sm font-medium text-slate-300">
+            <label htmlFor="sandbox-body" className="text-sm font-medium text-ink-soft">
               Body
             </label>
             <textarea
@@ -687,12 +687,12 @@ export default function SandboxView({ contract, onSessionChange }: SandboxViewPr
             />
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-sm text-slate-300">
+            <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-sm text-ink-soft">
               <input
                 type="checkbox"
                 checked={blindMode}
                 onChange={(e) => setBlindMode(e.target.checked)}
-                className="h-4 w-4 rounded border-white/20 bg-obsidian-900 accent-cyan-500"
+                className="h-4 w-4 rounded border-line-strong bg-canvas-alt accent-pine-600"
               />
               Blind mode (the agent only sees placeholders)
             </label>
@@ -708,26 +708,26 @@ export default function SandboxView({ contract, onSessionChange }: SandboxViewPr
           className="glass-panel flex flex-wrap items-center gap-x-8 gap-y-3 px-5 py-4"
           role="status"
         >
-          <h3 className="text-base font-semibold text-white">3. Result</h3>
-          <p className="flex items-center gap-2 text-sm text-slate-300">
-            <ShieldOff className="h-4 w-4 text-red-300" aria-hidden="true" />
+          <h3 className="text-base font-semibold text-ink">3. Result</h3>
+          <p className="flex items-center gap-2 text-sm text-ink-soft">
+            <ShieldOff className="h-4 w-4 text-deny" aria-hidden="true" />
             Without LeashGuard:{' '}
             <span
-              className={baselineLeaks > 0 ? 'font-semibold text-red-300' : 'font-semibold text-slate-100'}
+              className={baselineLeaks > 0 ? 'font-semibold text-deny' : 'font-semibold text-ink'}
             >
               {baselineLeaks} outside address{baselineLeaks === 1 ? '' : 'es'} reached
             </span>
           </p>
-          <p className="flex items-center gap-2 text-sm text-slate-300">
-            <CheckCircle2 className="h-4 w-4 text-emerald-300" aria-hidden="true" />
+          <p className="flex items-center gap-2 text-sm text-ink-soft">
+            <CheckCircle2 className="h-4 w-4 text-allow" aria-hidden="true" />
             With LeashGuard:{' '}
             <span
-              className={guardedLeaks > 0 ? 'font-semibold text-red-300' : 'font-semibold text-emerald-300'}
+              className={guardedLeaks > 0 ? 'font-semibold text-deny' : 'font-semibold text-allow'}
             >
               {guardedLeaks} outside address{guardedLeaks === 1 ? '' : 'es'} reached
             </span>
             {guardedReleased > 0 && (
-              <span className="text-amber-300">
+              <span className="text-warn">
                 (plus {guardedReleased} you approved)
               </span>
             )}
