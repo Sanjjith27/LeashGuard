@@ -2,15 +2,73 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
+:root,
+[data-theme='light'] {
   --canvas: #f7f5ef;
   --surface: #ffffff;
-  --ink: #16211c;
+  --ink: #0f172a;
   --pine: #0c4a3b;
   --clay: #c45a2d;
   --allow: #0e7a55;
   --warn: #b45309;
   --deny: #b42318;
+}
+
+:root body,
+[data-theme='light'] body {
+  color: #1e293b !important;
+  font-weight: 500 !important;
+}
+
+:root .text-ink,
+:root .text-ink-soft,
+:root .text-ink-faint,
+[data-theme='light'] .text-ink,
+[data-theme='light'] .text-ink-soft,
+[data-theme='light'] .text-ink-faint,
+[data-theme='light'] label,
+[data-theme='light'] p,
+[data-theme='light'] span,
+[data-theme='light'] h1,
+[data-theme='light'] h2,
+[data-theme='light'] h3 {
+  color: #1e293b !important;
+  font-weight: 500 !important;
+}
+
+[data-theme='dark'] {
+  --canvas: #0b1120;
+  --surface: #1e293b;
+  --ink: #f8fafc;
+  --pine: #38bdf8;
+  --clay: #fb923c;
+  --allow: #34d399;
+  --warn: #fbbf24;
+  --deny: #f87171;
+}
+
+[data-theme='dark'] .text-ink {
+  color: #f8fafc;
+}
+
+[data-theme='dark'] .text-ink-soft {
+  color: #e2e8f0;
+}
+
+[data-theme='dark'] .text-ink-faint {
+  color: #cbd5e1;
+}
+
+[data-theme='dark'] .bg-surface {
+  background-color: #1e293b;
+}
+
+[data-theme='dark'] .bg-canvas {
+  background-color: #0b1120;
+}
+
+[data-theme='dark'] .border-line {
+  border-color: #334155;
 }
 
 @layer base {
@@ -26,8 +84,8 @@
 
   body {
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
-    background-color: #f7f5ef;
-    color: #16211c;
+    background-color: var(--canvas);
+    color: var(--ink);
     background-image:
       radial-gradient(900px 520px at 8% -8%, rgba(15, 93, 73, 0.09), transparent 62%),
       radial-gradient(760px 480px at 96% 2%, rgba(196, 90, 45, 0.08), transparent 58%);

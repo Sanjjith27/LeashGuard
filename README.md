@@ -412,6 +412,32 @@ Team roles in the five-member plan (see [CONTRIBUTING.md](CONTRIBUTING.md) for t
 Each role also carries a set of extra v0.2 feature assignments — see the
 [feature assignment map](docs/feature-assignments.md).
 
+### Contributors
+
+**Sutharson** — [@sutharson-k](https://github.com/sutharson-k)
+
+- **Agent runtime** — routed the agent through the `ToolProxy` firewall with Blind Agent Mode,
+  and added the end-to-end agent-loop evaluation suite (these commits were pushed under
+  @Sanjjith27's name, before the commit identity was switched).
+- **Firewall hardening** — R2 catches reworded and encoded canaries; the vault masks encoded
+  payloads that hide an address or secret; releasing an escalated call requires an operator token.
+- **Evaluation and CI** — `--planner llm` runs the attack suite on a real model; the CI gate fails
+  on attack-success or utility regressions and builds the frontend.
+- **Judge Sandbox** — the side-by-side "without / with LeashGuard" demo (six attacks plus a
+  benign control) that resumes after an approval and resets cleanly; approved sends are told apart
+  from leaks; readable on the light console theme.
+- **Real Gmail** — read-only plus drafts adapter (nothing is ever sent), idempotent draft ledger,
+  one-time OAuth sign-in and the "Run on your Gmail" panel.
+- **Sender authentication** — an SPF / DKIM / DMARC verdict on every email from Google's trusted
+  `Authentication-Results` header, and rule R6, which denies sends a forged sender asked for.
+- **Agent and models** — Gemini support through its OpenAI-compatible endpoint; an offline stand-in
+  agent that behaves like a hijacked model, so attacks can be shown without an API key.
+- **Frontend and UX** — accessible console pass (focus trap, 44px targets, plain-language copy) and
+  removal of the fabricated customer stories.
+- **Integration and tooling** — merged the console redesign with the Gmail work and fixed the
+  committed conflict markers that broke CI on `main`; one-click Windows launcher (`start.bat`);
+  Mermaid architecture diagram.
+
 ## Attribution
 
 - **CaMeL** — Debenedetti et al., *Defeating Prompt Injections by Design* (Google DeepMind & ETH Zurich, 2025). Conceptual basis for separating control flow from untrusted data.

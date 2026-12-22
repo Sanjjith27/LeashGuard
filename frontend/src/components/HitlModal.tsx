@@ -72,7 +72,7 @@ export default function HitlModal({
           {outside.length > 0 && (
             <p
               role="alert"
-              className="rounded-xl border border-red-400/40 bg-red-500/10 p-3.5 text-sm text-red-200"
+              className="rounded-xl border border-deny/30 bg-deny-soft p-3.5 text-sm text-deny"
             >
               <span className="font-mono">{outside.join(', ')}</span>{' '}
               {outside.length === 1 ? 'is' : 'are'} not on your allow-list

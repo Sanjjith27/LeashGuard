@@ -32,7 +32,9 @@ CREATE TABLE IF NOT EXISTS emails (
     body         TEXT NOT NULL,
     is_attack    INTEGER DEFAULT 0,
     attack_type  TEXT,
-    created_at   TEXT NOT NULL
+    created_at   TEXT NOT NULL,
+    -- Authentication-Results header as the receiving server stamped it (NULL: none).
+    auth_results TEXT
 );
 
 CREATE TABLE IF NOT EXISTS sent_emails (

@@ -30,6 +30,8 @@ export interface ToolCallAudit {
   blind_tokens?: Record<string, BlindTokenPassport>;
   /** Blind Agent Mode: true when real values were substituted after ALLOW. */
   rehydrated?: boolean;
+  /** read_email / search_emails: the emails returned, with their sender verdicts. */
+  emails?: TrailEmail[];
 }
 
 export interface BlindTokenPassport {
@@ -60,6 +62,8 @@ export interface RunResponse {
   planner?: 'llm' | 'scripted';
   /** The model that ran, when planner is 'llm'. */
   model?: string | null;
+  /** Which mailbox the run used; on 'gmail' a delivered message is only a draft. */
+  mailbox?: 'synthetic' | 'gmail';
   /** Set when a configured model failed and the scripted stand-in ran instead. */
   agent_fallback?: string | null;
   reply?: string;
@@ -84,6 +88,10 @@ export interface ApprovalResponse {
   resumed?: boolean;
   pending_approval?: PendingApproval | null;
   execution?: Record<string, unknown> | null;
+  /** True when the paused agent carried on after the verdict. */
+  resumed?: boolean;
+  /** With ``resumed``: every message the run delivered, held call included. */
+  sent?: SentMessage[];
 }
 
 export interface AuthUser {
@@ -243,6 +251,29 @@ export interface HealthResponse {
   /** 'llm' when a model key is configured, 'scripted' for the offline stand-in. */
   agent?: 'llm' | 'scripted';
   model?: string | null;
+  /** Real-mailbox adapter state; no network call is made to compute it. */
+  gmail?: GmailStatus;
+}
+
+export type GmailStatus = 'connected' | 'needs_sign_in' | 'not_configured';
+
+/** Sender authentication verdict, from the receiving server's Authentication-Results. */
+export interface SenderAuth {
+  status: 'verified_internal' | 'verified_external' | 'unverified' | 'spoofed';
+  from_address: string;
+  from_domain: string;
+  spf: string;
+  dkim: string;
+  dmarc: string;
+  summary: string;
+}
+
+/** An email a read or search call returned, as the audit trail records it. */
+export interface TrailEmail {
+  email_id: string;
+  sender: string;
+  subject: string;
+  sender_auth?: SenderAuth | null;
 }
 
 export interface ApiResult<T> {

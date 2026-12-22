@@ -129,6 +129,12 @@ export default function App() {
   const [pendingTab, setPendingTab] = useState<AppTab | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [firewallEnabled, setFirewallEnabled] = useState(true);
+  const [theme, setTheme] = useState<string>(() => localStorage.getItem('leashguard_theme') || 'light');
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('leashguard_theme', theme);
+  }, [theme]);
   const [contract, setContract] = useState<IntentContract>(INITIAL_CONTRACT);
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
   const [agentLabel, setAgentLabel] = useState<string | null>(null);
@@ -522,8 +528,8 @@ export default function App() {
                   {apiOnline === null ? 'Checking API' : apiOnline ? 'API online' : 'API offline'}
                 </span>
                 {apiOnline && agentLabel && (
-                  <span className="hidden text-sm text-slate-400 md:inline">
-                    Agent: <span className="text-slate-200">{agentLabel}</span>
+                  <span className="hidden whitespace-nowrap text-sm text-ink-muted md:inline">
+                    Agent: <span className="font-medium text-ink">{agentLabel}</span>
                   </span>
                 )}
 
@@ -549,6 +555,16 @@ export default function App() {
                     <span className="block max-w-[130px] truncate text-[10px] text-ink-faint">{user.email}</span>
                   </span>
                 </div>
+
+                <select
+                  aria-label="Theme"
+                  value={theme}
+                  onChange={(e) => setTheme(e.target.value)}
+                  className="rounded-lg border border-line bg-surface px-2 py-1.5 text-xs font-medium text-ink-soft"
+                >
+                  <option value="light">Light</option>
+                  <option value="dark">Dark</option>
+                </select>
 
                 <button
                   type="button"
@@ -580,7 +596,6 @@ export default function App() {
             {activeTab === 'sandbox' && (
               <SandboxView
                 contract={contract}
-                firewallEnabled={firewallEnabled}
                 onSessionChange={(sessionId) =>
                   setContract((current) => ({ ...current, session_id: sessionId }))
                 }
