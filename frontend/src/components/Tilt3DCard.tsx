@@ -9,7 +9,7 @@ interface Tilt3DCardProps {
 
 /**
  * Card surface. It used to tilt in 3D with the pointer; that was decorative
- * motion on product chrome, so the card is now a static L1 surface. The name
+ * motion on product chrome, so the card is now a static surface. The name
  * and props are unchanged so callers keep working.
  */
 export default function Tilt3DCard({ children, className = '' }: Tilt3DCardProps) {

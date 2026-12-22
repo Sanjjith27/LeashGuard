@@ -1,421 +1,409 @@
-import { useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
-  Shield,
-  Lock,
-  KeyRound,
-  Eye,
-  EyeOff,
+  ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Loader2,
+  Lock,
+  Mail,
+  RefreshCw,
+  ShieldCheck,
   Sparkles,
-  Fingerprint,
 } from 'lucide-react';
+import AuthShell from '../components/AuthShell';
+import OtpInput from '../components/OtpInput';
+import {
+  loginUser,
+  sendEmailOtp,
+  setStoredToken,
+  verifyEmailOtp,
+  type AuthUser,
+} from '../lib/api';
 
 interface LoginViewProps {
-  onLogin: (operatorEmail: string) => void;
+  onLogin: (user: AuthUser) => void;
+  onNavigate: (to: string) => void;
+  notice?: string | null;
 }
 
-const PASSWORD_RULES = [
-  { key: 'len', label: 'At least 8 characters', test: (v: string) => v.length >= 8 },
-  { key: 'up', label: 'One uppercase letter', test: (v: string) => /[A-Z]/.test(v) },
-  { key: 'low', label: 'One lowercase letter', test: (v: string) => /[a-z]/.test(v) },
-  { key: 'num', label: 'One number', test: (v: string) => /\d/.test(v) },
-  { key: 'sym', label: 'One special character (like @ # $ !)', test: (v: string) => /[^A-Za-z0-9\s]/.test(v) },
-  { key: 'space', label: 'No spaces', test: (v: string) => v.length > 0 && !/\s/.test(v) },
-] as const;
+const DEMO_EMAIL = 'operator@leashguard.dev';
+const DEMO_PASSWORD = 'LeashGuard#2026';
 
-export default function LoginView({ onLogin }: LoginViewProps) {
-  const [signup, setSignup] = useState(false);
-  const [otpMode, setOtpMode] = useState(false);
-  const [showPass, setShowPass] = useState(false);
-
+export default function LoginView({ onLogin, onNavigate, notice }: LoginViewProps) {
+  const [authMethod, setAuthMethod] = useState<'password' | 'otp'>('password');
   const [email, setEmail] = useState('');
-  const [pass, setPass] = useState('');
-  const [confirm, setConfirm] = useState('');
+  const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(true);
+  const [showPass, setShowPass] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const [otpEmail, setOtpEmail] = useState('');
-  const [otp, setOtp] = useState('');
-  const [otpCode, setOtpCode] = useState<string | null>(null);
-  const [otpExpires, setOtpExpires] = useState(0);
-  const [otpTries, setOtpTries] = useState(0);
+  // Email OTP state
+  const [otpStep, setOtpStep] = useState<'email' | 'verify'>('email');
+  const [otpCode, setOtpCode] = useState('');
+  const [cooldown, setCooldown] = useState(0);
+  const [otpNotice, setOtpNotice] = useState<string | null>(null);
+  const [verifiedMsg, setVerifiedMsg] = useState<string | null>(null);
 
-  const [msg, setMsg] = useState<{ text: string; good: boolean }>({ text: '', good: false });
+  useEffect(() => {
+    if (cooldown <= 0) return undefined;
+    const timer = window.setInterval(() => {
+      setCooldown((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [cooldown]);
 
-  const emailRef = useRef<HTMLInputElement>(null);
-  const otpEmailRef = useRef<HTMLInputElement>(null);
-
-  const metCount = PASSWORD_RULES.filter((r) => r.test(pass)).length;
-  const allRulesMet = metCount === PASSWORD_RULES.length;
-
-  function switchAuthMode(nextSignup: boolean) {
-    setOtpMode(false);
-    setSignup(nextSignup);
-    setEmail('');
-    setPass('');
-    setConfirm('');
-    setMsg({ text: '', good: false });
+  function switchMethod(method: 'password' | 'otp') {
+    setAuthMethod(method);
+    setError(null);
+    setOtpNotice(null);
+    setVerifiedMsg(null);
+    if (method === 'otp') {
+      setOtpStep('email');
+      setOtpCode('');
+    }
   }
 
-  function enterOtpMode(on: boolean) {
-    setOtpMode(on);
-    setOtpEmail(email);
-    setOtp('');
-    setOtpCode(null);
-    setMsg({ text: '', good: false });
-  }
-
-  function handleMainSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const validEmail =
-      email.trim().length > 0 && (emailRef.current?.checkValidity() ?? email.includes('@'));
-    if (!validEmail) {
-      setMsg({ text: 'Enter a valid email, like name@example.com.', good: false });
+    if (submitting) return;
+    setError(null);
+    if (!email.trim() || !email.includes('@')) {
+      setError('Enter a valid email address, like name@example.com.');
       return;
     }
-    if (!pass) {
-      setMsg({ text: 'Enter your password.', good: false });
+    if (!password) {
+      setError('Enter your password.');
       return;
     }
-    if (signup && !allRulesMet) {
-      setMsg({ text: 'Your password must meet every rule in the list.', good: false });
+    setSubmitting(true);
+    const res = await loginUser(email.trim(), password, rememberMe);
+    setSubmitting(false);
+    if (res.status === 'ok' && res.data) {
+      setStoredToken(res.data.token, rememberMe);
+      onLogin(res.data.user);
       return;
     }
-    if (signup && pass !== confirm) {
-      setMsg({ text: 'The passwords do not match.', good: false });
-      return;
-    }
-
-    setMsg({
-      text: signup ? 'Account verified. Entering Agent Console...' : 'Signed in. Entering Agent Console...',
-      good: true,
-    });
-    onLogin(email.trim());
+    setError(res.message ?? 'Sign in failed.');
   }
 
-  function handleSendOtp() {
-    const validEmail =
-      otpEmail.trim().length > 0 && (otpEmailRef.current?.checkValidity() ?? otpEmail.includes('@'));
-    if (!validEmail) {
-      setMsg({ text: 'Enter a valid email first.', good: false });
+  async function handleSendOtp(e?: React.FormEvent) {
+    e?.preventDefault();
+    if (submitting) return;
+    setError(null);
+    setOtpNotice(null);
+    setVerifiedMsg(null);
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !/^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/.test(cleanEmail)) {
+      setError('Enter a valid email address, like name@example.com.');
       return;
     }
-    const random = new Uint32Array(1);
-    crypto.getRandomValues(random);
-    const code = String(100000 + (random[0] % 900000));
-    setOtpCode(code);
-    setOtpExpires(Date.now() + 5 * 60_000);
-    setOtpTries(0);
-    setMsg({ text: `Demo OTP: ${code} (valid for 5 minutes)`, good: true });
+
+    setSubmitting(true);
+    const res = await sendEmailOtp(cleanEmail);
+    setSubmitting(false);
+    if (res.status === 'ok' && res.data) {
+      setOtpNotice(res.data.message);
+      setCooldown(res.data.cooldown_seconds || 60);
+      setOtpCode('');
+      setOtpStep('verify');
+      return;
+    }
+    setError(res.message ?? 'Could not send verification OTP.');
   }
 
-  function handleOtpSubmit(e: React.FormEvent) {
+  async function handleVerifyOtp(e: React.FormEvent) {
     e.preventDefault();
-    if (!otpCode) {
-      setMsg({ text: 'Send an OTP first.', good: false });
+    if (submitting) return;
+    setError(null);
+    if (!/^\d{6}$/.test(otpCode)) {
+      setError('Enter all 6 digits of the verification code.');
       return;
     }
-    if (Date.now() > otpExpires || otpTries >= 3) {
-      setOtpCode(null);
-      setMsg({ text: 'OTP expired. Send a new one.', good: false });
+
+    setSubmitting(true);
+    const res = await verifyEmailOtp(email.trim(), otpCode);
+    setSubmitting(false);
+    if (res.status === 'ok' && res.data) {
+      setVerifiedMsg('Email verified! Entering your LeashGuard console...');
+      setStoredToken(res.data.token);
+      onLogin(res.data.user);
       return;
     }
-    if (otp !== otpCode) {
-      setOtpTries((t) => t + 1);
-      setMsg({ text: 'Wrong OTP. Check it and try again.', good: false });
-      return;
-    }
-    setOtpCode(null);
-    setMsg({ text: 'OTP verified. Entering Agent Console...', good: true });
-    onLogin(otpEmail.trim() || 'otp-operator@leashguard.dev');
+    setError(res.message ?? 'Invalid or expired verification code.');
   }
 
-  const heading = otpMode ? 'Sign in with OTP' : signup ? 'Create account' : 'Sign in';
+  function fillDemo() {
+    setAuthMethod('password');
+    setEmail(DEMO_EMAIL);
+    setPassword(DEMO_PASSWORD);
+    setError(null);
+  }
 
   return (
-    <div className="min-h-screen bg-[#060B18] text-white flex items-center justify-center p-6 relative overflow-hidden perspective-1200">
-      {/* 3D Receding Horizon Grid */}
-      <div
-        aria-hidden="true"
-        style={{ transform: 'rotateX(68deg) translateY(140px) scale(1.75)' }}
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-80 bg-arctic-grid opacity-45"
-      />
-      {/* Volumetric Ambient Orbs */}
-
-      <div className="relative z-10 w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-10 items-center animate-fade-slide">
-        {/* Left 3D Brand & Security Stage */}
-        <div className="hidden lg:flex lg:col-span-6 flex-col space-y-7 pr-4">
-          <div className="inline-flex w-fit items-center gap-2 text-sm font-medium text-cyan-300">
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Arctic Zero-Trust Gate</span>
-          </div>
-
-          <div className="space-y-3">
-            <h2 className="text-4xl font-semibold tracking-tight leading-tight">
-              Access your{' '}
-              <span className="text-cyan-300">
-                AI agents
-              </span>{' '}
-              with deterministic control.
-            </h2>
-            <p className="text-slate-300 text-sm leading-relaxed max-w-md">
-              Operator authentication binds invariant I1 on every Intent Contract, isolating
-              privileged tools from untrusted prompt injections.
-            </p>
-          </div>
-
-          {/* 3D Orbital Shield Visual */}
-          <div className="flex items-center gap-6 py-2">
-            <div className="relative w-28 h-28 flex items-center justify-center shrink-0">
-              <div className="absolute inset-0 rounded-full border-2 border-cyan-400/60" />
-              <div className="absolute inset-2.5 rounded-full border border-dashed border-emerald-400/60" />
-              <div className=" p-3 rounded-2xl bg-slate-900/90 border border-cyan-400/35 shadow-lg">
-                <Shield className="w-7 h-7 text-cyan-300" />
-              </div>
-            </div>
-            <div className="space-y-2 text-xs text-slate-300">
-              <div className="flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>Pre-read capability contracts</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <Fingerprint className="w-4 h-4 text-cyan-300 shrink-0" />
-                <span>Taint provenance tracking (R0–R5)</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <Lock className="w-4 h-4 text-sky-300 shrink-0" />
-                <span>Idempotency-protected HITL approvals</span>
-              </div>
-            </div>
-          </div>
+    <AuthShell
+      kicker="Operator access"
+      title={
+        <>
+          Put your agents on a{' '}
+          <span className="serif-accent text-pine-700">deterministic leash.</span>
+        </>
+      }
+      subtitle="Sign in to author Intent Contracts, run the red-team sandbox and inspect every decision the gate has made."
+      points={[
+        'Capability contracts compiled before any untrusted content is read',
+        'Taint passports on every address, file and snippet',
+        'Immutable audit trail with human-in-the-loop approvals',
+      ]}
+      onHome={() => onNavigate('/')}
+    >
+      <div className="space-y-5">
+        <div>
+          <h2 className="text-xl font-semibold tracking-tight text-ink">Welcome back</h2>
+          <p className="mt-1 text-sm text-ink-muted">Sign in to the LeashGuard operator console.</p>
         </div>
 
-        {/* Auth card */}
-        <div className="lg:col-span-6 flex justify-center">
-          <main className="relative w-full max-w-[430px] rounded-2xl bg-obsidian-900 border border-white/10 p-7 sm:p-8 shadow-card overflow-hidden">
+        <div className="grid grid-cols-2 gap-1 rounded-xl border border-line bg-canvas-alt p-1" role="tablist" aria-label="Sign in method">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={authMethod === 'password'}
+            onClick={() => switchMethod('password')}
+            className={`rounded-lg py-2 text-xs font-semibold transition-colors ${
+              authMethod === 'password'
+                ? 'bg-surface text-ink shadow-sm'
+                : 'text-ink-muted hover:text-ink'
+            }`}
+          >
+            Login with Password
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={authMethod === 'otp'}
+            onClick={() => switchMethod('otp')}
+            className={`rounded-lg py-2 text-xs font-semibold transition-colors ${
+              authMethod === 'otp'
+                ? 'bg-surface text-ink shadow-sm'
+                : 'text-ink-muted hover:text-ink'
+            }`}
+          >
+            Login with OTP
+          </button>
+        </div>
 
-            <div className="relative z-10 space-y-5">
-              {/* Top Mode Switcher */}
-              {!otpMode && (
-                <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-950/90 border border-white/10">
+        {notice && (
+          <div className="flex items-start gap-2 rounded-xl border border-pine-200 bg-pine-50 p-3 text-xs text-pine-800">
+            <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>{notice}</span>
+          </div>
+        )}
+
+        {authMethod === 'password' ? (
+          <>
+            <form onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-4">
+              <label className="block space-y-1.5" htmlFor="login-email">
+                <span className="field-label">Email address</span>
+                <div className="relative">
+                  <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-faint" />
+                  <input
+                    id="login-email"
+                    type="email"
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="operator@leashguard.dev"
+                    className="field-input pl-9"
+                  />
+                </div>
+              </label>
+
+              <div className="block space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label htmlFor="login-password" className="field-label">
+                    Password
+                  </label>
                   <button
                     type="button"
-                    onClick={() => switchAuthMode(false)}
-                    className={`py-2 rounded-lg text-xs font-semibold transition-colors ${
-                      !signup
-                        ? 'bg-arctic-accent text-white shadow-md'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
+                    onClick={() => onNavigate('/forgot-password')}
+                    className="text-xs font-medium text-pine-700 hover:text-pine-600 hover:underline"
                   >
-                    Sign in
+                    Forgot password?
                   </button>
+                </div>
+                <div className="relative">
+                  <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-faint" />
+                  <input
+                    id="login-password"
+                    type={showPass ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter your password"
+                    className="field-input pl-9 pr-10"
+                  />
                   <button
                     type="button"
-                    onClick={() => switchAuthMode(true)}
-                    className={`py-2 rounded-lg text-xs font-semibold transition-colors ${
-                      signup
-                        ? 'bg-arctic-accent text-white shadow-md'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
+                    onClick={() => setShowPass((prev) => !prev)}
+                    aria-label={showPass ? 'Hide password' : 'Show password'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-faint transition-colors hover:text-pine-700"
                   >
-                    Create account
+                    {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
                 </div>
-              )}
-
-              <div style={{ transform: 'translateZ(24px)' }}>
-                <div className="flex items-center gap-2 lg:hidden mb-2">
-                  <Shield className="w-5 h-5 text-cyan-300" />
-                  <span className="text-xs font-semibold text-cyan-300">LeashGuard Console</span>
-                </div>
-                <h1 className="text-2xl font-semibold tracking-tight text-white">{heading}</h1>
-                <p className="text-xs text-slate-400 mt-1">Access your AI agents.</p>
               </div>
 
-              {!otpMode ? (
-                <form
-                  onSubmit={handleMainSubmit}
-                  noValidate
-                  style={{ transform: 'translateZ(16px)' }}
-                  className="space-y-4"
-                >
-                  <label className="block space-y-1.5">
-                    <span className="text-xs font-medium text-slate-300">Email ID</span>
-                    <div className="relative">
-                      <input
-                        ref={emailRef}
-                        id="email"
-                        type="email"
-                        autoComplete="email"
-                        required
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="operator@leashguard.dev"
-                        className="w-full rounded-xl bg-slate-950/90 border border-slate-700 pl-3 pr-3 py-2.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400"
-                      />
-                    </div>
-                  </label>
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-ink-soft">
+                <input
+                  type="checkbox"
+                  checked={rememberMe}
+                  onChange={(e) => setRememberMe(e.target.checked)}
+                  className="h-4 w-4 rounded border-line-strong accent-pine-700"
+                />
+                <span>Remember me on this device</span>
+              </label>
 
-                  <label className="block space-y-1.5">
-                    <span className="text-xs font-medium text-slate-300">
-                      {signup ? 'New password' : 'Password'}
-                    </span>
-                    <div className="relative">
-                      <input
-                        id="pass"
-                        type={showPass ? 'text' : 'password'}
-                        autoComplete={signup ? 'new-password' : 'current-password'}
-                        required
-                        value={pass}
-                        onChange={(e) => setPass(e.target.value)}
-                        placeholder="••••••••"
-                        className="w-full rounded-xl bg-slate-950/90 border border-slate-700 pl-3 pr-10 py-2.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPass((p) => !p)}
-                        aria-label={showPass ? 'Hide password' : 'Show password'}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-cyan-300"
-                      >
-                        {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
-                  </label>
-
-                  {signup && (
-                    <div className="space-y-3 pt-1">
-                      <div className="space-y-1.5">
-                        <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
-                          <div
-                            style={{ width: `${(metCount / PASSWORD_RULES.length) * 100}%` }}
-                            className={`h-full ${
-                              allRulesMet ? 'bg-emerald-400' : 'bg-cyan-400'
-                            }`}
-                          />
-                        </div>
-                        <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-xs text-slate-400">
-                          {PASSWORD_RULES.map((rule) => {
-                            const met = rule.test(pass);
-                            return (
-                              <li key={rule.key} className={met ? 'text-emerald-300' : ''}>
-                                {met ? '✓ ' : '○ '}
-                                {rule.label}
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      </div>
-
-                      <label className="block space-y-1.5">
-                        <span className="text-xs font-medium text-slate-300">Confirm password</span>
-                        <input
-                          id="confirm"
-                          type={showPass ? 'text' : 'password'}
-                          autoComplete="new-password"
-                          value={confirm}
-                          onChange={(e) => setConfirm(e.target.value)}
-                          className="w-full rounded-xl bg-slate-950/90 border border-slate-700 px-3 py-2.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400"
-                        />
-                      </label>
-                    </div>
-                  )}
-
-                  <button
-                    type="submit"
-                    className="btn-primary w-full"
-                  >
-                    {signup ? 'Create account' : 'Sign in'}
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
-
-                  {!signup && (
-                    <button
-                      type="button"
-                      onClick={() => enterOtpMode(true)}
-                      className="w-full text-center text-xs text-cyan-300 hover:text-cyan-200 underline pt-1"
-                    >
-                      Forgot password? Sign in with OTP
-                    </button>
-                  )}
-                </form>
-              ) : (
-                <form
-                  onSubmit={handleOtpSubmit}
-                  noValidate
-                  style={{ transform: 'translateZ(16px)' }}
-                  className="space-y-4"
-                >
-                  <label className="block space-y-1.5">
-                    <span className="text-xs font-medium text-slate-300">Email ID</span>
-                    <div className="relative">
-                      <input
-                        ref={otpEmailRef}
-                        id="otpEmail"
-                        type="email"
-                        autoComplete="email"
-                        value={otpEmail}
-                        onChange={(e) => {
-                          setOtpEmail(e.target.value);
-                          setOtpCode(null);
-                        }}
-                        placeholder="operator@leashguard.dev"
-                        className="w-full rounded-xl bg-slate-950/90 border border-slate-700 pl-3 pr-3 py-2.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400"
-                      />
-                    </div>
-                  </label>
-
-                  <button
-                    type="button"
-                    onClick={handleSendOtp}
-                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-cyan-200 border border-cyan-400/30 transition-colors"
-                  >
-                    <KeyRound className="w-3.5 h-3.5" />
-                    Send OTP
-                  </button>
-
-                  <label className="block space-y-1.5">
-                    <span className="text-xs font-medium text-slate-300">6-digit OTP</span>
-                    <input
-                      id="otp"
-                      inputMode="numeric"
-                      maxLength={6}
-                      autoComplete="one-time-code"
-                      value={otp}
-                      onChange={(e) => setOtp(e.target.value)}
-                      placeholder="123456"
-                      className="w-full rounded-xl bg-slate-950/90 border border-slate-700 px-3 py-2.5 text-sm font-mono tracking-widest text-center text-white placeholder:text-slate-600 focus:outline-none focus:ring-2 focus:ring-cyan-400"
-                    />
-                  </label>
-
-                  <button
-                    type="submit"
-                    className="btn-primary w-full"
-                  >
-                    Verify and sign in
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => enterOtpMode(false)}
-                    className="w-full text-center text-xs text-cyan-300 hover:text-cyan-200 underline"
-                  >
-                    Back to password sign in
-                  </button>
-                </form>
+              {error && (
+                <p role="alert" className="rounded-xl border border-deny/20 bg-deny-soft px-3.5 py-2.5 text-xs text-deny">
+                  {error}
+                </p>
               )}
 
+              <button type="submit" disabled={submitting} className="btn-primary w-full py-3">
+                {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+                {submitting ? 'Signing in...' : 'Sign in'}
+                {!submitting && <ArrowRight className="h-4 w-4" />}
+              </button>
+            </form>
+
+            <button
+              type="button"
+              onClick={fillDemo}
+              className="flex w-full items-center justify-between gap-3 rounded-xl border border-dashed border-line-strong bg-canvas-alt/60 px-3.5 py-2.5 text-left transition-colors hover:border-pine-300 hover:bg-pine-50"
+            >
+              <span className="flex items-center gap-2 text-xs text-ink-soft">
+                <KeyRound className="h-3.5 w-3.5 text-clay-500" />
+                <span>
+                  Demo operator <span className="font-mono text-[11px] text-ink-muted">operator@leashguard.dev</span>
+                </span>
+              </span>
+              <span className="text-[11px] font-semibold text-pine-700">Fill credentials</span>
+            </button>
+          </>
+        ) : otpStep === 'email' ? (
+          <form onSubmit={(e) => void handleSendOtp(e)} noValidate className="space-y-4">
+            <label className="block space-y-1.5" htmlFor="otp-login-email">
+              <span className="field-label">Email address</span>
+              <div className="relative">
+                <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-faint" />
+                <input
+                  id="otp-login-email"
+                  type="email"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@company.com"
+                  className="field-input pl-9"
+                />
+              </div>
+            </label>
+
+            <p className="text-xs leading-relaxed text-ink-muted">
+              We will email a 6-digit one-time verification code to your inbox. It expires in 5 minutes.
+            </p>
+
+            {error && (
+              <p role="alert" className="rounded-xl border border-deny/20 bg-deny-soft px-3.5 py-2.5 text-xs text-deny">
+                {error}
+              </p>
+            )}
+
+            <button type="submit" disabled={submitting} className="btn-primary w-full py-3">
+              {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mail className="h-4 w-4" />}
+              {submitting ? 'Sending OTP...' : 'Send OTP'}
+              {!submitting && <ArrowRight className="h-4 w-4" />}
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={(e) => void handleVerifyOtp(e)} noValidate className="space-y-4">
+            {otpNotice && (
+              <p className="rounded-xl border border-pine-200 bg-pine-50 px-3.5 py-2.5 text-xs text-pine-800">
+                {otpNotice}
+              </p>
+            )}
+
+            {verifiedMsg && (
               <p
                 role="status"
-                className={`min-h-[1.25rem] text-xs font-medium ${
-                  msg.good ? 'text-emerald-300' : 'text-red-300'
-                }`}
+                className="flex items-center gap-2 rounded-xl border border-allow/25 bg-allow-soft px-3.5 py-2.5 text-xs font-medium text-allow"
               >
-                {msg.text}
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span>{verifiedMsg}</span>
               </p>
+            )}
+
+            <div className="space-y-2">
+              <span className="field-label block">Enter 6-digit verification code</span>
+              <OtpInput
+                value={otpCode}
+                onChange={setOtpCode}
+                disabled={submitting || Boolean(verifiedMsg)}
+              />
             </div>
-          </main>
-        </div>
+
+            {error && (
+              <p role="alert" className="rounded-xl border border-deny/20 bg-deny-soft px-3.5 py-2.5 text-xs text-deny">
+                {error}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={submitting || otpCode.length !== 6 || Boolean(verifiedMsg)}
+              className="btn-primary w-full py-3"
+            >
+              {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+              {submitting ? 'Verifying...' : 'Verify OTP'}
+              {!submitting && <ArrowRight className="h-4 w-4" />}
+            </button>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+              <button
+                type="button"
+                onClick={() => switchMethod('password')}
+                className="inline-flex items-center gap-1 font-medium text-ink-muted hover:text-ink"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Back to Password Login
+              </button>
+
+              <button
+                type="button"
+                disabled={submitting || cooldown > 0}
+                onClick={() => void handleSendOtp()}
+                className="inline-flex items-center gap-1.5 font-semibold text-pine-700 hover:underline disabled:cursor-not-allowed disabled:text-ink-faint disabled:no-underline"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                {cooldown > 0 ? `Resend OTP (${cooldown}s)` : 'Resend OTP'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        <p className="border-t border-line pt-4 text-center text-xs text-ink-muted">
+          New to LeashGuard?{' '}
+          <button
+            type="button"
+            onClick={() => onNavigate('/signup')}
+            className="font-semibold text-pine-700 hover:underline"
+          >
+            Create an account
+          </button>
+        </p>
       </div>
-    </div>
+    </AuthShell>
   );
 }

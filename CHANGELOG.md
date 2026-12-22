@@ -7,6 +7,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Judge sandbox
+
+- Side-by-side demo: one click injects the chosen email and runs the same agent without and with
+  the firewall, showing what was delivered, which addresses fell outside the contract, and each
+  step with the rule that decided it. Seven verified scenarios plus free-form emails.
+- `/api/run` accepts `email_ids`, so the agent processes exactly the injected email; before, an
+  attack from an unrelated sender was never read.
+- A run paused on `ESCALATE` resumes after the human verdict (`resumed` in the approve response).
+- `/api/sandbox/reset` removes injected emails; `/health` and each run report which agent ran
+  (`llm` with its model, or the scripted stand-in) and whether a model fell back.
+- Fixed: a protected run right after an unprotected one reused its session id and failed on the
+  sent-mail idempotency key. Reply subjects are now readable.
+
 ### Security and evaluation hardening
 
 - `backend/firewall.py`: the R2 canary scanner now matches case, spacing and separator variants

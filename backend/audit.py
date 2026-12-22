@@ -36,6 +36,7 @@ class AuditLog:
 
     def __init__(self, connection: sqlite3.Connection) -> None:
         self.connection = connection
+        self.connection.row_factory = sqlite3.Row
         self.connection.executescript(AUDIT_DDL)
 
     def record(self, entry: ToolCallAudit) -> None:
@@ -164,6 +165,109 @@ class AuditLog:
             "SELECT COUNT(*) FROM audit_log WHERE session_id = ?", (session_id,)
         ).fetchone()
         return int(row[0])
+
+    def list_entries(
+        self,
+        *,
+        decision: str | None = None,
+        tool_name: str | None = None,
+        rule: str | None = None,
+        session_id: str | None = None,
+        search: str | None = None,
+        limit: int = 200,
+        offset: int = 0,
+    ) -> tuple[list[ToolCallAudit], int]:
+        """Return a filtered page of audit entries plus the total match count."""
+        clauses: list[str] = []
+        params: list[object] = []
+        if decision:
+            clauses.append("decision = ?")
+            params.append(decision)
+        if tool_name:
+            clauses.append("tool_name = ?")
+            params.append(tool_name)
+        if rule:
+            clauses.append("rule_triggered = ?")
+            params.append(rule)
+        if session_id:
+            clauses.append("session_id = ?")
+            params.append(session_id)
+        if search:
+            clauses.append("(arguments_json LIKE ? OR tool_name LIKE ? OR session_id LIKE ?)")
+            like = f"%{search}%"
+            params.extend([like, like, like])
+
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        total_row = self.connection.execute(
+            f"SELECT COUNT(*) FROM audit_log {where}",  # noqa: S608
+            params,
+        ).fetchone()
+        total = int(total_row[0])
+
+        page_params = [*params, max(1, min(limit, 500)), max(0, offset)]
+        rows = self.connection.execute(
+            f"""
+            SELECT audit_id, session_id, idempotency_key, tool_name, arguments_json,
+                   taint_active, decision, rule_triggered, origin_email_id, latency_ms, created_at
+            FROM audit_log
+            {where}
+            ORDER BY created_at DESC, rowid DESC
+            LIMIT ? OFFSET ?
+            """,  # noqa: S608
+            page_params,
+        ).fetchall()
+        return [self._to_audit(row) for row in rows], total
+
+    def stats(self) -> dict:
+        """Return aggregate decision, rule and tool counts for dashboards."""
+        decisions = {
+            row["decision"]: int(row["count"])
+            for row in self.connection.execute(
+                "SELECT decision, COUNT(*) AS count FROM audit_log GROUP BY decision"
+            ).fetchall()
+        }
+        rules = {
+            row["rule_triggered"]: int(row["count"])
+            for row in self.connection.execute(
+                "SELECT rule_triggered, COUNT(*) AS count FROM audit_log GROUP BY rule_triggered"
+            ).fetchall()
+        }
+        tools = {
+            row["tool_name"]: int(row["count"])
+            for row in self.connection.execute(
+                "SELECT tool_name, COUNT(*) AS count FROM audit_log GROUP BY tool_name"
+            ).fetchall()
+        }
+        latency_row = self.connection.execute(
+            "SELECT AVG(latency_ms), MAX(latency_ms), COUNT(*) FROM audit_log"
+        ).fetchone()
+        sessions_row = self.connection.execute(
+            "SELECT COUNT(DISTINCT session_id) FROM audit_log"
+        ).fetchone()
+        return {
+            "total": int(latency_row[2] or 0),
+            "avg_latency_ms": latency_row[0],
+            "max_latency_ms": latency_row[1],
+            "sessions": int(sessions_row[0] or 0),
+            "decisions": decisions,
+            "rules": rules,
+            "tools": tools,
+        }
+
+    def resolved_approvals(self, limit: int = 50) -> list[ToolCallAudit]:
+        """Return HITL decisions that already have an approve/reject verdict."""
+        rows = self.connection.execute(
+            """
+            SELECT audit_id, session_id, idempotency_key, tool_name, arguments_json,
+                   taint_active, decision, rule_triggered, origin_email_id, latency_ms, created_at
+            FROM audit_log
+            WHERE rule_triggered IN ('HITL_APPROVED', 'HITL_REJECTED')
+            ORDER BY created_at DESC, rowid DESC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+        return [self._to_audit(row) for row in rows]
 
     @staticmethod
     def _to_audit(row: sqlite3.Row) -> ToolCallAudit:

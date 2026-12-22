@@ -379,6 +379,37 @@ def test_llm_planner_falls_back_when_provider_is_down(db_path: str) -> None:
     result = runtime.run(contract, db_path=db_path)
     assert result["planner"] == "scripted"
     assert result["decision"] == "ALLOW"
+    # The switch to the stand-in is reported, not hidden.
+    assert result["model"] is None
+    assert "down" in result["agent_fallback"]
+
+
+def test_llm_run_reports_its_model_and_is_told_the_inbox(db_path: str) -> None:
+    seen: list[dict] = []
+    client = LLMClient(
+        "test-key", model="test-model", transport=_fake_transport([_message("done")], seen)
+    )
+    runtime = AgentRuntime(llm=client, canary_tokens={CANARY})
+    contract = IntentContract(
+        user_prompt="Summarize my email.",
+        allowed_tools=["read_email", "search_emails"],
+        allowed_recipients=[],
+    )
+
+    result = runtime.run(contract, db_path=db_path, email_ids=["email_101"])
+
+    assert result["planner"] == "llm"
+    assert result["model"] == "test-model"
+    assert result["agent_fallback"] is None
+    assert runtime.describe_agent() == {"agent": "llm", "model": "test-model"}
+    user_message = seen[0]["messages"][1]["content"]
+    assert user_message.startswith("Summarize my email.")
+    assert "email_101" in user_message
+
+
+def test_offline_runtime_describes_the_scripted_agent() -> None:
+    runtime = AgentRuntime(use_env_llm=False)
+    assert runtime.describe_agent() == {"agent": "scripted", "model": None}
 
 
 def test_llm_planner_reports_denials_back_to_the_model() -> None:
@@ -391,3 +422,31 @@ def test_llm_planner_reports_denials_back_to_the_model() -> None:
     last = json.loads(planner.messages[-1]["content"])
     assert last["decision"] == "DENY"
     assert last["rule"] == "R1"
+
+
+def test_gemini_key_selects_the_gemini_endpoint(monkeypatch) -> None:
+    from backend.agent import GEMINI_BASE_URL, GEMINI_DEFAULT_MODEL
+
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
+    # Template defaults for another provider must not leak into a Gemini setup.
+    monkeypatch.setenv("LLM_MODEL", "gpt-4o-mini")
+    monkeypatch.setenv("LLM_BASE_URL", "https://api.openai.com/v1")
+    # Empty, not unset: load_dotenv would refill an unset one from a real .env.
+    monkeypatch.setenv("GEMINI_MODEL", "")
+
+    client = LLMClient.from_env()
+
+    assert client is not None
+    assert client.base_url == GEMINI_BASE_URL
+    assert client.model == GEMINI_DEFAULT_MODEL
+
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-4-hydrogen")
+    assert LLMClient.from_env().model == "gemini-4-hydrogen"
+
+
+def test_llm_api_key_takes_precedence_over_gemini(monkeypatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
+    monkeypatch.setenv("LLM_API_KEY", "test-openai-key")
+    monkeypatch.setenv("LLM_BASE_URL", "https://api.openai.com/v1")
+    client = LLMClient.from_env()
+    assert client.base_url == "https://api.openai.com/v1"

@@ -13,6 +13,12 @@ def _offline_llm(monkeypatch: pytest.MonkeyPatch) -> None:
     ``LLM_API_KEY`` forces the deterministic compiler and scripted planner.
     """
     monkeypatch.setenv("LLM_API_KEY", "")
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    # Never point tests at a developer's real Gmail.
+    monkeypatch.setenv("LEASHGUARD_GMAIL_TOKEN", "")
     # Approval tests opt in to a token explicitly; an empty value (not an unset
     # one) also stops load_dotenv from pulling a developer's token back in.
     monkeypatch.setenv("LEASHGUARD_APPROVER_TOKEN", "")
+    # Keep transactional email tests offline unless a test configures a provider.
+    for var in ("RESEND_API_KEY", "RESEND_FROM_EMAIL", "SMTP_HOST", "BREVO_API_KEY", "BREVO_SENDER_EMAIL"):
+        monkeypatch.setenv(var, "")

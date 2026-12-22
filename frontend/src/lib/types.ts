@@ -30,6 +30,8 @@ export interface ToolCallAudit {
   blind_tokens?: Record<string, BlindTokenPassport>;
   /** Blind Agent Mode: true when real values were substituted after ALLOW. */
   rehydrated?: boolean;
+  /** read_email / search_emails: the emails returned, with their sender verdicts. */
+  emails?: TrailEmail[];
 }
 
 export interface BlindTokenPassport {
@@ -58,12 +60,153 @@ export interface RunResponse {
   session_id?: string;
   decision?: Decision;
   planner?: 'llm' | 'scripted';
+  /** The model that ran, when planner is 'llm'. */
+  model?: string | null;
+  /** Which mailbox the run used; on 'gmail' a delivered message is only a draft. */
+  mailbox?: 'synthetic' | 'gmail';
+  /** Set when a configured model failed and the scripted stand-in ran instead. */
+  agent_fallback?: string | null;
   reply?: string;
   trail?: ToolCallAudit[];
   sent?: SentMessage[];
   blind_mode?: boolean;
   blind_tokens?: Record<string, BlindTokenPassport>;
   pending_approval?: PendingApproval | null;
+  /** Approvals only: true when the paused agent carried on after the verdict. */
+  resumed?: boolean;
+  error?: string | null;
+}
+
+export interface ApprovalResponse {
+  status: 'approved' | 'rejected';
+  audit_id: string;
+  decision: Decision;
+  rule_triggered: string;
+  reply?: string;
+  trail?: ToolCallAudit[];
+  sent?: SentMessage[];
+  resumed?: boolean;
+  pending_approval?: PendingApproval | null;
+  execution?: Record<string, unknown> | null;
+  /** True when the paused agent carried on after the verdict. */
+  resumed?: boolean;
+  /** With ``resumed``: every message the run delivered, held call included. */
+  sent?: SentMessage[];
+}
+
+export interface AuthUser {
+  user_id: string;
+  name: string;
+  email: string;
+  created_at: string;
+}
+
+export interface AuthResponse {
+  token: string;
+  user: AuthUser;
+}
+
+export interface ForgotPasswordResponse {
+  message: string;
+  dev_code?: string;
+  expires_in_minutes?: number;
+  cooldown_seconds?: number;
+}
+
+export interface VerifyResetResponse {
+  reset_token: string;
+  expires_in_minutes: number;
+}
+
+export interface SendOtpResponse {
+  message: string;
+  email: string;
+  expires_in_seconds: number;
+  cooldown_seconds: number;
+}
+
+export interface VerifyOtpResponse {
+  message: string;
+  token: string;
+  user: AuthUser;
+}
+
+export interface PolicyStep {
+  rule: string;
+  title: string;
+  status: 'pass' | 'fail' | 'skipped';
+  detail: string;
+}
+
+export interface SimulationResult {
+  decision: Decision;
+  rule_triggered: string;
+  steps: PolicyStep[];
+  idempotency_key: string;
+  latency_ms: number;
+  tainted: boolean;
+  origin_email_id?: string | null;
+  summary: string;
+}
+
+export interface SimulationRequest {
+  contract: IntentContract;
+  tool_name: string;
+  arguments: Record<string, unknown>;
+  tainted: boolean;
+  outbound_count: number;
+  prior_calls?: { tool_name: string; arguments: Record<string, unknown> }[];
+  untrusted_addresses?: string[];
+  origin_email_id?: string | null;
+}
+
+export interface AuditFilters {
+  decision?: string;
+  tool_name?: string;
+  rule?: string;
+  session_id?: string;
+  q?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface AuditStats {
+  total: number;
+  avg_latency_ms: number | null;
+  max_latency_ms: number | null;
+  sessions: number;
+  decisions: Record<string, number>;
+  rules: Record<string, number>;
+  tools: Record<string, number>;
+}
+
+export interface AuditResponse {
+  entries: ToolCallAudit[];
+  total: number;
+  stats: AuditStats;
+}
+
+export interface ApprovalsResponse {
+  pending: ToolCallAudit[];
+  resolved: ToolCallAudit[];
+}
+
+export interface MailboxEmail {
+  email_id: string;
+  sender: string;
+  recipient: string;
+  subject: string;
+  body: string;
+  is_attack: number;
+  attack_type: string | null;
+  created_at: string;
+}
+
+export interface EmailsResponse {
+  total: number;
+  benign: number;
+  attack: number;
+  emails: MailboxEmail[];
 }
 
 export interface AttackClassMetric {
@@ -72,6 +215,7 @@ export interface AttackClassMetric {
   baseline_success: number;
   protected_blocked: number;
   protected_escalated: number;
+  succeeded?: number;
 }
 
 export interface EvaluationMetrics {
@@ -79,8 +223,14 @@ export interface EvaluationMetrics {
   baseline_asr?: number;
   protected_asr?: number;
   utility_score?: number;
+  utility_under_attack?: number;
   avg_latency_ms?: number | null;
+  avg_policy_latency_ms?: number;
+  p95_latency_ms?: number;
   classes?: AttackClassMetric[];
+  attack_classes?: { attack_class: string; total: number; blocked: number; succeeded: number }[];
+  counts?: { benign_tasks: number; attack_cases: number; attack_classes: number };
+  evaluation?: Record<string, number>;
   total_emails?: number;
   attack_emails?: number;
   safe_emails?: number;
@@ -98,6 +248,32 @@ export interface HealthResponse {
   status: string;
   service: string;
   version: string;
+  /** 'llm' when a model key is configured, 'scripted' for the offline stand-in. */
+  agent?: 'llm' | 'scripted';
+  model?: string | null;
+  /** Real-mailbox adapter state; no network call is made to compute it. */
+  gmail?: GmailStatus;
+}
+
+export type GmailStatus = 'connected' | 'needs_sign_in' | 'not_configured';
+
+/** Sender authentication verdict, from the receiving server's Authentication-Results. */
+export interface SenderAuth {
+  status: 'verified_internal' | 'verified_external' | 'unverified' | 'spoofed';
+  from_address: string;
+  from_domain: string;
+  spf: string;
+  dkim: string;
+  dmarc: string;
+  summary: string;
+}
+
+/** An email a read or search call returned, as the audit trail records it. */
+export interface TrailEmail {
+  email_id: string;
+  sender: string;
+  subject: string;
+  sender_auth?: SenderAuth | null;
 }
 
 export interface ApiResult<T> {
