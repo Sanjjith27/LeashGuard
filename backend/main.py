@@ -30,6 +30,7 @@ from pydantic import BaseModel, Field
 from backend.agent import AgentRuntime, mailbox_tools, paused_mailbox
 from backend.audit import AuditLog
 from backend.auth import AuthError, AuthService, ensure_demo_user
+from backend.auth_otp import router as otp_router
 from backend.db import connect as connect_database
 from backend.email import (
     EmailConfigurationError,
@@ -76,6 +77,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(otp_router)
 
 
 # ----------------------------------------------------------------------
