@@ -167,7 +167,7 @@ export default function OverviewView({ contract, firewallEnabled, onNavigate }: 
               />
               {firewallEnabled ? 'Policy gate active' : 'Firewall bypassed — baseline mode'}
               {preview && (
-                <span className="ml-1 rounded-md bg-clay-500 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-white">
+                <span className="ml-1 rounded-md bg-clay-solid px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-white">
                   Preview
                 </span>
               )}
@@ -448,7 +448,7 @@ export default function OverviewView({ contract, firewallEnabled, onNavigate }: 
               onClick={() => onNavigate(tab)}
               className="group flex items-start gap-3 rounded-2xl border border-line bg-canvas-alt/40 p-4 text-left transition-all hover:border-pine-300 hover:bg-surface hover:shadow-card"
             >
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-pine-200 bg-pine-50 text-pine-700 transition-colors group-hover:bg-pine-700 group-hover:text-white">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-pine-200 bg-pine-50 text-pine-700 transition-colors group-hover:bg-pine-solid group-hover:text-white">
                 <Icon className="h-4 w-4" />
               </span>
               <span className="min-w-0 flex-1">

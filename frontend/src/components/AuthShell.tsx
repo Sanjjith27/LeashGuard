@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { ArrowLeft, CheckCircle2, ShieldCheck } from 'lucide-react';
 import Logo from './Logo';
+import ThemeToggle from './ThemeToggle';
 
 interface AuthShellProps {
   kicker: string;
@@ -26,14 +27,17 @@ export default function AuthShell({ kicker, title, subtitle, points, children, o
       <div className="relative z-10 mx-auto flex min-h-screen w-full max-w-6xl flex-col px-5 py-6 sm:px-8">
         <header className="flex items-center justify-between">
           <Logo onClick={onHome} />
-          <button
-            type="button"
-            onClick={onHome}
-            className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface/80 px-3.5 py-1.5 text-xs font-medium text-ink-soft transition-colors hover:border-pine-300 hover:text-pine-800"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Back to home
-          </button>
+          <div className="flex items-center gap-2">
+            <ThemeToggle />
+            <button
+              type="button"
+              onClick={onHome}
+              className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface/80 px-3.5 py-1.5 text-xs font-medium text-ink-soft transition-colors hover:border-pine-300 hover:text-pine-800"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Back to home
+            </button>
+          </div>
         </header>
 
         <div className="grid flex-1 grid-cols-1 items-center gap-12 py-10 lg:grid-cols-12">

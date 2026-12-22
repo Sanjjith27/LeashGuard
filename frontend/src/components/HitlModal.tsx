@@ -34,7 +34,7 @@ export default function HitlModal({
   const outside = allowedRecipients ? recipientsOf(pending.arguments).filter((a) => !allowed.has(a)) : [];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-overlay/40 p-4 backdrop-blur-sm">
       <div
         ref={dialogRef}
         role="dialog"
