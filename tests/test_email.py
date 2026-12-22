@@ -9,9 +9,12 @@ import pytest
 
 from backend.email import (
     BREVO_EMAIL_ENDPOINT,
+    RESEND_EMAIL_ENDPOINT,
     BrevoEmailSender,
     EmailConfigurationError,
     EmailDeliveryError,
+    ResendEmailSender,
+    SmtpEmailSender,
 )
 
 
@@ -93,3 +96,84 @@ def test_otp_code_is_never_exposed_in_email_errors() -> None:
 
     assert "123456" not in str(caught.value)
     assert re.search(r"\d{6}", str(caught.value)) is None
+
+
+def test_resend_sender_posts_expected_payload(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: dict[str, object] = {}
+
+    def fake_post(url: str, **kwargs: object) -> httpx.Response:
+        captured["url"] = url
+        captured.update(kwargs)
+        return httpx.Response(200, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr("backend.email.httpx.post", fake_post)
+    sender = ResendEmailSender(api_key="re_test_123", sender_email="auth@leashguard.dev")
+    sender.send_otp("user@example.com", "654321")
+
+    assert captured["url"] == RESEND_EMAIL_ENDPOINT
+    headers = captured["headers"]
+    assert isinstance(headers, dict)
+    assert headers["Authorization"] == "Bearer re_test_123"
+    payload = captured["json"]
+    assert isinstance(payload, dict)
+    assert payload["to"] == ["user@example.com"]
+    assert "654321" in str(payload["html"])
+    assert "654321" in str(payload["text"])
+
+
+def test_smtp_sender_sends_message_via_starttls(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent_messages: list[object] = []
+
+    class FakeSmtp:
+        def __init__(self, host: str, port: int, timeout: float = 10.0) -> None:
+            self.host = host
+            self.port = port
+            self.tls_started = False
+            self.logged_in = False
+
+        def __enter__(self) -> FakeSmtp:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+        def ehlo(self) -> None:
+            return None
+
+        def starttls(self) -> None:
+            self.tls_started = True
+
+        def login(self, user: str, password: str) -> None:
+            self.logged_in = True
+
+        def send_message(
+            self,
+            msg: object,
+            from_addr: str | None = None,
+            to_addrs: list[str] | None = None,
+        ) -> None:
+            sent_messages.append((msg, from_addr, to_addrs))
+
+    monkeypatch.setattr("backend.email.smtplib.SMTP", FakeSmtp)
+    sender = SmtpEmailSender(
+        host="smtp.gmail.com",
+        port=587,
+        username="mailer@gmail.com",
+        password="app-password",
+        sender_email="mailer@gmail.com",
+    )
+    sender.send_otp("alice@example.com", "789012")
+    sender.send_otp("bob@company.test", "654321")
+
+    assert len(sent_messages) == 2
+    msg1, from1, to1 = sent_messages[0]
+    msg2, from2, to2 = sent_messages[1]
+    assert from1 == "mailer@gmail.com"
+    assert to1 == ["alice@example.com"]
+    assert msg1["To"] == "alice@example.com"  # type: ignore[index]
+    assert "789012" in str(msg1)
+
+    assert from2 == "mailer@gmail.com"
+    assert to2 == ["bob@company.test"]
+    assert msg2["To"] == "bob@company.test"  # type: ignore[index]
+    assert "654321" in str(msg2)

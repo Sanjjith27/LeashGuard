@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 import os
 import re
 import secrets
@@ -29,11 +30,18 @@ from datetime import datetime, timedelta, timezone
 
 from backend.schemas import new_id, utcnow
 
+logger = logging.getLogger("leashguard.auth")
+
 PBKDF2_ITERATIONS = 210_000
 SESSION_TTL_DAYS = 7
-RESET_CODE_TTL_MINUTES = 10
+SESSION_SHORT_TTL_DAYS = 1
+RESET_CODE_TTL_MINUTES = 5
 RESET_TOKEN_TTL_MINUTES = 10
+RESET_RESEND_COOLDOWN_SECONDS = 60
 MAX_RESET_ATTEMPTS = 5
+OTP_TTL_MINUTES = 5
+OTP_RESEND_COOLDOWN_SECONDS = 60
+MAX_OTP_ATTEMPTS = 5
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
 
@@ -76,8 +84,20 @@ CREATE TABLE IF NOT EXISTS password_resets (
     created_at         TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS email_otps (
+    otp_id        TEXT PRIMARY KEY,
+    email         TEXT NOT NULL,
+    code_hash     TEXT NOT NULL,
+    expires_at    TEXT NOT NULL,
+    attempts      INTEGER NOT NULL DEFAULT 0,
+    consumed      INTEGER NOT NULL DEFAULT 0,
+    last_sent_at  TEXT NOT NULL,
+    created_at    TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions (user_id);
 CREATE INDEX IF NOT EXISTS idx_password_resets_user ON password_resets (user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_email_otps_email ON email_otps (email, created_at);
 """
 
 
@@ -183,7 +203,7 @@ class AuthService:
         token = self._create_session(user_id)
         return {"token": token, "user": self._public_user(user_id)}
 
-    def login(self, email: str, password: str) -> dict:
+    def login(self, email: str, password: str, remember_me: bool = True) -> dict:
         """Verify credentials and return ``{token, user}``."""
         clean_email = email.strip().lower()
         row = self.connection.execute(
@@ -196,7 +216,8 @@ class AuthService:
         candidate = _hash_password(password, row["password_salt"])
         if not hmac.compare_digest(candidate, row["password_hash"]):
             raise AuthError("Invalid email or password.", 401)
-        token = self._create_session(row["user_id"])
+        ttl_days = SESSION_TTL_DAYS if remember_me else SESSION_SHORT_TTL_DAYS
+        token = self._create_session(row["user_id"], ttl_days=ttl_days)
         return {"token": token, "user": self._public_user(row["user_id"])}
 
     def user_for_token(self, token: str | None) -> dict | None:
@@ -237,18 +258,35 @@ class AuthService:
         ``expose_reset_code`` is enabled for local development.
         """
         clean_email = email.strip().lower()
+        if not clean_email or not EMAIL_RE.match(clean_email):
+            raise AuthError("Enter a valid email address.", 422)
         message = (
             "If an account exists for that email, a 6-digit reset code has been issued "
-            "and is valid for 10 minutes."
+            f"and is valid for {RESET_CODE_TTL_MINUTES} minutes."
         )
         row = self.connection.execute(
             "SELECT user_id FROM users WHERE email = ?", (clean_email,)
         ).fetchone()
         if row is None:
-            return {"message": message}
+            logger.warning(
+                "[AUTH] Password-reset OTP requested for unregistered email=%s (no email sent)",
+                clean_email,
+            )
+            return {"message": message, "cooldown_seconds": RESET_RESEND_COOLDOWN_SECONDS}
+
+        now = _now()
+        latest = self._latest_reset(clean_email)
+        if latest is not None and not latest["consumed"]:
+            elapsed = (now - _parse_dt(latest["created_at"])).total_seconds()
+            if elapsed < RESET_RESEND_COOLDOWN_SECONDS:
+                wait_seconds = max(1, int(RESET_RESEND_COOLDOWN_SECONDS - elapsed + 0.999))
+                raise AuthError(
+                    f"Please wait {wait_seconds} seconds before requesting another reset code.",
+                    429,
+                )
 
         code = f"{secrets.randbelow(1_000_000):06d}"
-        expires = (_now() + timedelta(minutes=RESET_CODE_TTL_MINUTES)).isoformat(timespec="seconds")
+        expires = (now + timedelta(minutes=RESET_CODE_TTL_MINUTES)).isoformat(timespec="seconds")
         reset_id = new_id("rst")
         self.connection.execute(
             "UPDATE password_resets SET consumed = 1 WHERE user_id = ? AND consumed = 0",
@@ -258,7 +296,13 @@ class AuthService:
             """INSERT INTO password_resets
                (reset_id, user_id, code_hash, expires_at, attempts, consumed, created_at)
                VALUES (?, ?, ?, ?, 0, 0, ?)""",
-            (reset_id, row["user_id"], _code_digest(clean_email, code), expires, utcnow()),
+            (
+                reset_id,
+                row["user_id"],
+                _code_digest(clean_email, code),
+                expires,
+                now.isoformat(timespec="seconds"),
+            ),
         )
         self.connection.commit()
 
@@ -269,7 +313,10 @@ class AuthService:
                 self._consume_reset(reset_id)
                 raise
 
-        payload: dict = {"message": message}
+        payload: dict = {
+            "message": message,
+            "cooldown_seconds": RESET_RESEND_COOLDOWN_SECONDS,
+        }
         if self.expose_reset_code and self.code_sender is None:
             payload["dev_code"] = code
             payload["expires_in_minutes"] = RESET_CODE_TTL_MINUTES
@@ -345,12 +392,153 @@ class AuthService:
         return {"message": "Password updated. Sign in with your new password."}
 
     # ------------------------------------------------------------------
+    # Email OTP verification
+    # ------------------------------------------------------------------
+
+    def send_email_otp(self, email: str) -> dict:
+        """Generate a 6-digit OTP for a registered user, store its hash, and email it.
+
+        Returns a generic response for unregistered emails to prevent account
+        enumeration, and never creates a new account.
+        """
+        clean_email = email.strip().lower()
+        if not clean_email or not EMAIL_RE.match(clean_email):
+            raise AuthError("Enter a valid email address.", 422)
+
+        if self.code_sender is None:
+            raise AuthError(
+                "Email delivery is not configured. Set SMTP_* or RESEND_API_KEY in .env.",
+                503,
+            )
+
+        generic_response = {
+            "message": f"If an account exists for {clean_email}, a 6-digit verification code has been sent.",
+            "email": clean_email,
+            "expires_in_seconds": OTP_TTL_MINUTES * 60,
+            "cooldown_seconds": OTP_RESEND_COOLDOWN_SECONDS,
+        }
+
+        user_row = self.connection.execute(
+            "SELECT user_id FROM users WHERE email = ?", (clean_email,)
+        ).fetchone()
+        if user_row is None:
+            logger.warning(
+                "[AUTH] Login OTP requested for unregistered email=%s (no email sent)",
+                clean_email,
+            )
+            return generic_response
+
+        now = _now()
+        latest = self._latest_email_otp(clean_email)
+        if latest is not None:
+            elapsed = (now - _parse_dt(latest["last_sent_at"])).total_seconds()
+            if elapsed < OTP_RESEND_COOLDOWN_SECONDS:
+                wait_seconds = max(1, int(OTP_RESEND_COOLDOWN_SECONDS - elapsed + 0.999))
+                raise AuthError(
+                    f"Please wait {wait_seconds} seconds before requesting another OTP.",
+                    429,
+                )
+
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        expires = (now + timedelta(minutes=OTP_TTL_MINUTES)).isoformat(timespec="seconds")
+        sent_at = now.isoformat(timespec="seconds")
+        otp_id = new_id("otp")
+
+        # Invalidate any prior unconsumed OTPs for this email so only the newest works.
+        self.connection.execute(
+            "UPDATE email_otps SET consumed = 1, code_hash = '' WHERE email = ? AND consumed = 0",
+            (clean_email,),
+        )
+        self.connection.execute(
+            """INSERT INTO email_otps
+               (otp_id, email, code_hash, expires_at, attempts, consumed, last_sent_at, created_at)
+               VALUES (?, ?, ?, ?, 0, 0, ?, ?)""",
+            (
+                otp_id,
+                clean_email,
+                _code_digest(clean_email, code),
+                expires,
+                sent_at,
+                sent_at,
+            ),
+        )
+        self.connection.commit()
+
+        try:
+            self.code_sender(clean_email, code)
+        except Exception:
+            self._consume_email_otp(otp_id)
+            raise
+
+        return generic_response
+
+    def verify_email_otp(self, email: str, code: str) -> dict:
+        """Validate a 6-digit email OTP for a registered user and start a session."""
+        clean_email = email.strip().lower()
+        clean_code = code.strip()
+        if not clean_email or not EMAIL_RE.match(clean_email):
+            raise AuthError("Enter a valid email address.", 422)
+        if not clean_code.isdigit() or len(clean_code) != 6:
+            raise AuthError("Enter the 6-digit verification code.", 422)
+
+        user_row = self.connection.execute(
+            "SELECT user_id FROM users WHERE email = ?", (clean_email,)
+        ).fetchone()
+        if user_row is None:
+            raise AuthError("Invalid or expired verification code. Request a new one.", 400)
+
+        row = self._latest_email_otp(clean_email)
+        if row is None or row["consumed"] or not row["code_hash"]:
+            raise AuthError("Invalid or expired verification code. Request a new one.", 400)
+
+        if _parse_dt(row["expires_at"]) <= _now():
+            self._consume_email_otp(row["otp_id"])
+            raise AuthError("This verification code has expired. Request a new one.", 400)
+
+        if row["attempts"] >= MAX_OTP_ATTEMPTS:
+            self._consume_email_otp(row["otp_id"])
+            raise AuthError("Too many incorrect attempts. Request a new verification code.", 429)
+
+        if not hmac.compare_digest(row["code_hash"], _code_digest(clean_email, clean_code)):
+            next_attempts = int(row["attempts"]) + 1
+            self.connection.execute(
+                "UPDATE email_otps SET attempts = ? WHERE otp_id = ?",
+                (next_attempts, row["otp_id"]),
+            )
+            if next_attempts >= MAX_OTP_ATTEMPTS:
+                self.connection.execute(
+                    "UPDATE email_otps SET consumed = 1, code_hash = '' WHERE otp_id = ?",
+                    (row["otp_id"],),
+                )
+                self.connection.commit()
+                raise AuthError(
+                    "Too many incorrect attempts. Request a new verification code.",
+                    429,
+                )
+            self.connection.commit()
+            remaining = MAX_OTP_ATTEMPTS - next_attempts
+            raise AuthError(
+                f"Incorrect verification code. {remaining} attempt(s) remaining.",
+                400,
+            )
+
+        # Invalidate immediately so the OTP can never be reused.
+        self._consume_email_otp(row["otp_id"])
+
+        token = self._create_session(user_row["user_id"])
+        return {
+            "message": "Email verified successfully.",
+            "token": token,
+            "user": self._public_user(user_row["user_id"]),
+        }
+
+    # ------------------------------------------------------------------
     # Helpers
     # ------------------------------------------------------------------
 
-    def _create_session(self, user_id: str) -> str:
+    def _create_session(self, user_id: str, ttl_days: int = SESSION_TTL_DAYS) -> str:
         token = secrets.token_urlsafe(32)
-        expires = (_now() + timedelta(days=SESSION_TTL_DAYS)).isoformat(timespec="seconds")
+        expires = (_now() + timedelta(days=ttl_days)).isoformat(timespec="seconds")
         self.connection.execute(
             """INSERT INTO auth_sessions (token_hash, user_id, created_at, expires_at)
                VALUES (?, ?, ?, ?)""",
@@ -390,6 +578,22 @@ class AuthService:
         )
         self.connection.commit()
 
+    def _latest_email_otp(self, email: str) -> sqlite3.Row | None:
+        return self.connection.execute(
+            """SELECT * FROM email_otps
+               WHERE email = ?
+               ORDER BY created_at DESC, rowid DESC
+               LIMIT 1""",
+            (email,),
+        ).fetchone()
+
+    def _consume_email_otp(self, otp_id: str) -> None:
+        self.connection.execute(
+            "UPDATE email_otps SET consumed = 1, code_hash = '' WHERE otp_id = ?",
+            (otp_id,),
+        )
+        self.connection.commit()
+
 
 def ensure_demo_user(connection: sqlite3.Connection) -> None:
     """Create the local demo operator account when it does not exist yet.
@@ -420,6 +624,9 @@ __all__ = [
     "DEMO_EMAIL",
     "DEMO_NAME",
     "DEMO_PASSWORD",
+    "MAX_OTP_ATTEMPTS",
+    "OTP_RESEND_COOLDOWN_SECONDS",
+    "OTP_TTL_MINUTES",
     "PASSWORD_RULES",
     "ensure_demo_user",
     "password_problems",

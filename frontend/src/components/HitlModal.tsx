@@ -132,7 +132,7 @@ export default function HitlModal({
               disabled={submitting}
               className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-4 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                 outside.length > 0
-                  ? 'border-deny/30 bg-transparent text-deny hover:bg-deny-soft'
+                  ? 'border-deny/30 bg-deny-soft text-deny hover:bg-deny/10'
                   : 'border-allow/25 bg-allow-soft text-allow hover:bg-allow/10'
               }`}
             >
