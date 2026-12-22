@@ -136,7 +136,7 @@ export default function MailboxView() {
                   onClick={() => setClassification(tab.id)}
                   className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
                     active
-                      ? 'border-pine-700 bg-pine-700 text-white'
+                      ? 'border-pine-solid bg-pine-solid text-white'
                       : 'border-line-strong bg-surface text-ink-soft hover:border-pine-300 hover:bg-pine-50'
                   }`}
                 >

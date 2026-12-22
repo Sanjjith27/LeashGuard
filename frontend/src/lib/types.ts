@@ -85,13 +85,10 @@ export interface ApprovalResponse {
   reply?: string;
   trail?: ToolCallAudit[];
   sent?: SentMessage[];
+  /** True when the paused agent carried on after the verdict. */
   resumed?: boolean;
   pending_approval?: PendingApproval | null;
   execution?: Record<string, unknown> | null;
-  /** True when the paused agent carried on after the verdict. */
-  resumed?: boolean;
-  /** With ``resumed``: every message the run delivered, held call included. */
-  sent?: SentMessage[];
 }
 
 export interface AuthUser {

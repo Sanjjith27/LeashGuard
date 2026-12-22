@@ -628,7 +628,7 @@ export default function PolicySimulatorView({ contract, onOpenContract }: Policy
                 {result ? `${result.rule_triggered} · ${result.steps.find((s) => s.rule === result.rule_triggered)?.title ?? ''}` : '—'}
               </span>
               {result && (
-                <span className="rounded-full border border-current bg-white/50 px-2.5 py-0.5 font-mono text-[11px]">
+                <span className="rounded-full border border-current bg-surface/50 px-2.5 py-0.5 font-mono text-[11px]">
                   {result.latency_ms.toFixed(2)} ms
                 </span>
               )}

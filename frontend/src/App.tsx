@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import Logo from './components/Logo';
+import ThemeToggle from './components/ThemeToggle';
 import { useFocusTrap } from './lib/useFocusTrap';
 import {
   checkHealth,
@@ -129,12 +130,6 @@ export default function App() {
   const [pendingTab, setPendingTab] = useState<AppTab | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [firewallEnabled, setFirewallEnabled] = useState(true);
-  const [theme, setTheme] = useState<string>(() => localStorage.getItem('leashguard_theme') || 'light');
-
-  useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
-    localStorage.setItem('leashguard_theme', theme);
-  }, [theme]);
   const [contract, setContract] = useState<IntentContract>(INITIAL_CONTRACT);
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
   const [agentLabel, setAgentLabel] = useState<string | null>(null);
@@ -385,7 +380,7 @@ export default function App() {
                       <span className="flex items-center gap-2 text-[13px] font-semibold leading-tight">
                         {label}
                         {id === 'approvals' && pendingApprovals > 0 && (
-                          <span className="rounded-full bg-warn px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
+                          <span className="rounded-full bg-warn-solid px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
                             {pendingApprovals}
                           </span>
                         )}
@@ -463,7 +458,7 @@ export default function App() {
         {sidebarOpen && (
           <div className="fixed inset-0 z-50 lg:hidden">
             <div
-              className="absolute inset-0 bg-ink/35 backdrop-blur-sm"
+              className="absolute inset-0 bg-overlay/40 backdrop-blur-sm"
               aria-hidden="true"
               onClick={() => setSidebarOpen(false)}
             />
@@ -547,7 +542,7 @@ export default function App() {
                 </button>
 
                 <div className="ml-1 hidden items-center gap-2.5 rounded-full border border-line bg-surface py-1 pl-1 pr-3 sm:flex">
-                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-pine-700 text-[11px] font-semibold text-white">
+                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-pine-solid text-[11px] font-semibold text-white">
                     {initials(user.name)}
                   </span>
                   <span className="leading-tight">
@@ -556,15 +551,7 @@ export default function App() {
                   </span>
                 </div>
 
-                <select
-                  aria-label="Theme"
-                  value={theme}
-                  onChange={(e) => setTheme(e.target.value)}
-                  className="rounded-lg border border-line bg-surface px-2 py-1.5 text-xs font-medium text-ink-soft"
-                >
-                  <option value="light">Light</option>
-                  <option value="dark">Dark</option>
-                </select>
+                <ThemeToggle />
 
                 <button
                   type="button"

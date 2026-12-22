@@ -177,7 +177,7 @@ export default function ForgotPasswordView({ onNavigate }: ForgotPasswordViewPro
                   <span
                     className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-[11px] font-semibold ${
                       state === 'done'
-                        ? 'border-pine-600 bg-pine-600 text-white'
+                        ? 'border-pine-solid bg-pine-solid text-white'
                         : state === 'current'
                           ? 'border-pine-600 bg-pine-50 text-pine-700'
                           : 'border-line-strong bg-canvas-alt text-ink-faint'

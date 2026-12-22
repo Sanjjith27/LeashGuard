@@ -11,7 +11,7 @@ export default function Logo({ compact = false, light = false, onClick }: LogoPr
     <>
       <span
         className={`relative flex h-9 w-9 items-center justify-center rounded-xl shadow-[0_10px_22px_-12px_rgba(12,74,59,0.9)] ${
-          light ? 'bg-white text-pine-800' : 'bg-pine-700 text-white'
+          light ? 'bg-white text-pine-solid' : 'bg-pine-solid text-white'
         }`}
       >
         <ShieldCheck className="h-5 w-5" strokeWidth={2.2} />
