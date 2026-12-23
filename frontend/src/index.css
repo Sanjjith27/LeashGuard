@@ -461,6 +461,10 @@ html.theme-transition *::after {
     transform: none;
     transition: none;
   }
+  .sidebar-shell,
+  .sidebar-shell * {
+    transition: none !important;
+  }
   html {
     scroll-behavior: auto;
   }

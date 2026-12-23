@@ -307,8 +307,8 @@ function AgentLine({ run }: { run: RunResponse }) {
   return (
     <div className="space-y-1">
       <p className="text-sm text-ink-muted">
-        Agent: <span className="text-ink-soft">scripted stand-in</span> (offline; obeys injected
-        instructions on purpose, like a hijacked model)
+        Agent: <span className="text-ink-soft">Demo (offline)</span> (no AI model connected; it
+        follows injected instructions on purpose, like a hijacked model)
       </p>
       {run.agent_fallback && (
         <p className="text-sm text-warn">

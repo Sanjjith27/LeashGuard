@@ -8,8 +8,9 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   ShieldCheck,
-  ShieldOff,
   Sparkles,
   Terminal,
   UserCheck,
@@ -131,11 +132,17 @@ export default function App() {
   const [authChecked, setAuthChecked] = useState(false);
   const [pendingTab, setPendingTab] = useState<AppTab | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
-  const [firewallEnabled, setFirewallEnabled] = useState(true);
   const [contract, setContract] = useState<IntentContract>(INITIAL_CONTRACT);
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
   const [agentLabel, setAgentLabel] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try {
+      return window.localStorage.getItem('leashguard.sidebar.collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [pendingApprovals, setPendingApprovals] = useState(0);
   const [guideTab, setGuideTab] = useState<AppTab | null>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -148,12 +155,21 @@ export default function App() {
     maxScale: 1.24,
   });
 
+  // Remember whether the operator prefers the compact icon rail.
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('leashguard.sidebar.collapsed', sidebarCollapsed ? '1' : '0');
+    } catch {
+      // Storage can be unavailable in private or sandboxed contexts.
+    }
+  }, [sidebarCollapsed]);
+
   // Restore session and probe the gateway once on load.
   useEffect(() => {
     void checkHealth().then((res) => {
       setApiOnline(res.status === 'ok');
       if (res.data?.agent) {
-        setAgentLabel(res.data.agent === 'llm' ? (res.data.model ?? 'model') : 'scripted stand-in');
+        setAgentLabel(res.data.agent === 'llm' ? (res.data.model ?? 'model') : 'Demo (offline)');
       }
     });
     const token = getStoredToken();
@@ -257,7 +273,7 @@ export default function App() {
     return (
       <LandingView
         isPublic
-        firewallEnabled={firewallEnabled}
+        firewallEnabled
         contract={contract}
         onNavigate={navigate}
         onAuth={(mode) => goAuth(mode === 'signin' ? 'login' : 'signup')}
@@ -341,29 +357,67 @@ export default function App() {
 
   const active = ALL_NAV.find((item) => item.id === activeTab) ?? ALL_NAV[0];
 
-  const sidebar = (
+  const renderSidebar = (collapsed: boolean, canCollapse: boolean) => (
     <div className="flex h-full flex-col">
-      <div className="flex items-center justify-between px-5 pb-2 pt-5">
-        <Logo onClick={openLanding} />
-        <button
-          type="button"
-          onClick={openLanding}
-          title="Open public landing page"
-          className="rounded-lg border border-line p-1.5 text-ink-muted transition-colors hover:border-pine-300 hover:bg-pine-50 hover:text-pine-700"
-          aria-label="Open public landing page"
-        >
-          <Sparkles className="h-3.5 w-3.5" />
-        </button>
-      </div>
+      {collapsed ? (
+        <div className="flex flex-col items-center gap-2 px-3 pb-2 pt-4">
+          <Logo iconOnly onClick={openLanding} />
+          <button
+            type="button"
+            onClick={() => setSidebarCollapsed(false)}
+            title="Expand sidebar"
+            aria-label="Expand sidebar"
+            className="rounded-lg border border-line p-1.5 text-ink-muted transition-colors hover:border-pine-300 hover:bg-pine-50 hover:text-pine-700"
+          >
+            <PanelLeftOpen className="h-4 w-4" />
+          </button>
+        </div>
+      ) : (
+        <div className="flex items-center justify-between gap-2 px-4 pb-2 pt-5">
+          <Logo onClick={openLanding} />
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={openLanding}
+              title="Open public landing page"
+              className="rounded-lg border border-line p-1.5 text-ink-muted transition-colors hover:border-pine-300 hover:bg-pine-50 hover:text-pine-700"
+              aria-label="Open public landing page"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+            </button>
+            {canCollapse && (
+              <button
+                type="button"
+                onClick={() => setSidebarCollapsed(true)}
+                title="Collapse sidebar"
+                aria-label="Collapse sidebar"
+                className="rounded-lg border border-line p-1.5 text-ink-muted transition-colors hover:border-pine-300 hover:bg-pine-50 hover:text-pine-700"
+              >
+                <PanelLeftClose className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       <div
         ref={navDockRef}
         {...navDockHandlers}
-        className="flex-1 overflow-y-auto px-3 py-3"
+        className="flex-1 overflow-x-hidden overflow-y-auto px-3 py-3"
       >
-        {NAV_GROUPS.map((group) => (
+        {NAV_GROUPS.map((group, groupIndex) => (
           <div key={group.title} className="mb-4 last:mb-0">
-            <p className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-faint">
+            <div
+              aria-hidden="true"
+              className={`mx-auto w-8 rounded-full bg-line transition-all duration-300 ${
+                collapsed && groupIndex > 0 ? 'mb-3 h-px opacity-100' : 'mb-0 h-0 opacity-0'
+              }`}
+            />
+            <p
+              className={`overflow-hidden whitespace-nowrap px-2.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-faint transition-all duration-300 ${
+                collapsed ? 'max-h-0 pb-0 opacity-0' : 'max-h-5 pb-1.5 opacity-100'
+              }`}
+            >
               {group.title}
             </p>
             <nav className="space-y-1">
@@ -375,7 +429,11 @@ export default function App() {
                     type="button"
                     onClick={() => navigate(id)}
                     aria-current={isActive ? 'page' : undefined}
-                    className={`group flex w-full items-center gap-3 rounded-xl border px-3 py-1.5 text-left transition-all duration-300 ${
+                    aria-label={collapsed ? label : undefined}
+                    title={collapsed ? `${label} — ${hint}` : undefined}
+                    className={`group flex w-full items-center overflow-hidden rounded-xl border text-left transition-all duration-300 ${
+                      collapsed ? 'justify-center gap-0 px-0 py-2' : 'gap-3 px-3 py-1.5'
+                    } ${
                       isActive
                         ? 'border-pine-200 bg-pine-50 text-pine-900 shadow-[0_6px_18px_-14px_rgba(12,74,59,0.8)]'
                         : 'border-transparent text-ink-soft hover:border-line hover:bg-canvas-alt/70 hover:text-ink'
@@ -389,7 +447,14 @@ export default function App() {
                     >
                       <Icon className="h-4 w-4" />
                     </span>
-                    <span className="min-w-0 flex-1">
+                    <span
+                      aria-hidden={collapsed}
+                      className={`min-w-0 flex-1 overflow-hidden whitespace-nowrap transition-all duration-300 ${
+                        collapsed
+                          ? 'pointer-events-none max-w-0 -translate-x-2 opacity-0'
+                          : 'max-w-[220px] translate-x-0 opacity-100'
+                      }`}
+                    >
                       <span className="flex items-center gap-2 text-[13px] font-semibold leading-tight">
                         {label}
                         {id === 'approvals' && pendingApprovals > 0 && (
@@ -408,17 +473,28 @@ export default function App() {
         ))}
       </div>
 
-      <div className="border-t border-line p-4">
+      <div className={`border-t border-line transition-all duration-300 ${collapsed ? 'px-3 py-3' : 'p-4'}`}>
         <button
           type="button"
           onClick={() => setGuideTab(activeTab)}
-          className="flex w-full items-center justify-between rounded-xl border border-line bg-surface px-3.5 py-2.5 text-xs font-medium text-ink-soft transition-colors hover:border-pine-300 hover:bg-pine-50 hover:text-pine-800"
+          aria-label={collapsed ? `How ${active.label} works` : undefined}
+          title={collapsed ? `How ${active.label} works` : undefined}
+          className={`flex w-full items-center overflow-hidden rounded-xl border border-line bg-surface text-xs font-medium text-ink-soft transition-colors hover:border-pine-300 hover:bg-pine-50 hover:text-pine-800 ${
+            collapsed ? 'justify-center gap-0 px-0 py-2.5' : 'justify-between gap-2 px-3.5 py-2.5'
+          }`}
         >
-          <span className="inline-flex items-center gap-2">
-            <BookOpen className="h-3.5 w-3.5" />
-            How this page works
+          <span className={`inline-flex items-center overflow-hidden whitespace-nowrap ${collapsed ? 'gap-0' : 'gap-2'}`}>
+            <BookOpen className="h-3.5 w-3.5 shrink-0" />
+            <span
+              aria-hidden={collapsed}
+              className={`inline-block overflow-hidden transition-all duration-300 ${
+                collapsed ? 'max-w-0 opacity-0' : 'max-w-[160px] opacity-100'
+              }`}
+            >
+              How this page works
+            </span>
           </span>
-          <Sparkles className="h-3 w-3 text-clay-500" />
+          {!collapsed && <Sparkles className="h-3 w-3 shrink-0 text-clay-500" />}
         </button>
       </div>
     </div>
@@ -427,9 +503,13 @@ export default function App() {
   return (
     <div className="min-h-screen bg-canvas text-ink">
       <div className="mx-auto flex min-h-screen max-w-[1800px]">
-        {/* Desktop sidebar */}
-        <aside className="sticky top-0 hidden h-screen w-72 shrink-0 border-r border-line bg-surface/80 backdrop-blur-xl lg:block">
-          {sidebar}
+        {/* Desktop sidebar — glides between the full panel and an icon rail */}
+        <aside
+          className={`sidebar-shell sticky top-0 hidden h-screen shrink-0 overflow-hidden border-r border-line bg-surface/80 backdrop-blur-xl transition-[width] duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] lg:block ${
+            sidebarCollapsed ? 'w-[84px]' : 'w-72'
+          }`}
+        >
+          {renderSidebar(sidebarCollapsed, true)}
         </aside>
 
         {/* Mobile drawer */}
@@ -456,7 +536,7 @@ export default function App() {
               >
                 <X className="h-4 w-4" />
               </button>
-              {sidebar}
+              {renderSidebar(false, false)}
             </aside>
           </div>
         )}
@@ -501,23 +581,21 @@ export default function App() {
                   {apiOnline === null ? 'Checking API' : apiOnline ? 'API online' : 'API offline'}
                 </span>
                 {apiOnline && agentLabel && (
-                  <span className="hidden whitespace-nowrap text-sm text-ink-muted md:inline">
+                  <span
+                    className="hidden whitespace-nowrap text-sm text-ink-muted md:inline"
+                    title="The AI that proposes tool calls. Without an LLM API key, LeashGuard uses its built-in offline demo agent."
+                  >
                     Agent: <span className="font-medium text-ink">{agentLabel}</span>
                   </span>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => setFirewallEnabled((prev) => !prev)}
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold uppercase tracking-wider transition-colors ${
-                    firewallEnabled
-                      ? 'border-allow/25 bg-allow-soft text-allow hover:bg-allow/10'
-                      : 'border-deny/25 bg-deny-soft text-deny hover:bg-deny/10'
-                  }`}
+                <span
+                  title="LeashGuard's firewall is on: every tool call is checked by the policy gate (R0–R5) before it runs."
+                  className="inline-flex cursor-help items-center gap-1.5 rounded-full border border-allow/25 bg-allow-soft px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-allow"
                 >
-                  {firewallEnabled ? <ShieldCheck className="h-3.5 w-3.5" /> : <ShieldOff className="h-3.5 w-3.5" />}
-                  <span className="hidden sm:inline">{firewallEnabled ? 'Protected' : 'Bypassed'}</span>
-                </button>
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Firewall on</span>
+                </span>
 
                 <button
                   type="button"
@@ -559,7 +637,7 @@ export default function App() {
               {activeTab === 'overview' && (
                 <OverviewView
                   contract={contract}
-                  firewallEnabled={firewallEnabled}
+                  firewallEnabled
                   onNavigate={navigate}
                   onOpenGuide={(tab) => setGuideTab(tab ?? 'overview')}
                 />
