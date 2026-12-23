@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
+  BookOpen,
   FileText,
   FlaskConical,
   Inbox,
   LayoutDashboard,
   LogOut,
   Menu,
-  Shield,
   ShieldCheck,
   ShieldOff,
   Sparkles,
@@ -15,8 +15,10 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
+import FeatureGuideModal from './components/FeatureGuideModal';
 import Logo from './components/Logo';
 import ThemeToggle from './components/ThemeToggle';
+import { useDockMagnify } from './lib/useDockMagnify';
 import { useFocusTrap } from './lib/useFocusTrap';
 import {
   checkHealth,
@@ -135,9 +137,16 @@ export default function App() {
   const [agentLabel, setAgentLabel] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pendingApprovals, setPendingApprovals] = useState(0);
+  const [guideTab, setGuideTab] = useState<AppTab | null>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   // Mobile drawer: focus moves in, Tab stays inside, Escape closes, focus returns.
   const drawerRef = useFocusTrap<HTMLElement>(sidebarOpen, () => setSidebarOpen(false));
+  // macOS-dock style magnification for the sidebar icon rail.
+  const { containerRef: navDockRef, dockHandlers: navDockHandlers } = useDockMagnify<HTMLDivElement>({
+    orientation: 'vertical',
+    range: 110,
+    maxScale: 1.24,
+  });
 
   // Restore session and probe the gateway once on load.
   useEffect(() => {
@@ -227,6 +236,7 @@ export default function App() {
     setPendingTab(null);
     setAuthNotice(null);
     setPendingApprovals(0);
+    setGuideTab(null);
     setActiveTab('overview');
     setRoute('landing');
     pushPath('/');
@@ -346,9 +356,13 @@ export default function App() {
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-3 py-4">
+      <div
+        ref={navDockRef}
+        {...navDockHandlers}
+        className="flex-1 overflow-y-auto px-3 py-3"
+      >
         {NAV_GROUPS.map((group) => (
-          <div key={group.title} className="mb-5 last:mb-0">
+          <div key={group.title} className="mb-4 last:mb-0">
             <p className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-faint">
               {group.title}
             </p>
@@ -361,17 +375,16 @@ export default function App() {
                     type="button"
                     onClick={() => navigate(id)}
                     aria-current={isActive ? 'page' : undefined}
-                    className={`group flex w-full items-center gap-3 rounded-xl border px-2.5 py-2 text-left transition-all ${
+                    className={`group flex w-full items-center gap-3 rounded-xl border px-3 py-1.5 text-left transition-all duration-300 ${
                       isActive
                         ? 'border-pine-200 bg-pine-50 text-pine-900 shadow-[0_6px_18px_-14px_rgba(12,74,59,0.8)]'
                         : 'border-transparent text-ink-soft hover:border-line hover:bg-canvas-alt/70 hover:text-ink'
                     }`}
                   >
                     <span
-                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors ${
-                        isActive
-                          ? 'border-pine-200 bg-surface text-pine-700'
-                          : 'border-line bg-surface text-ink-muted group-hover:text-pine-700'
+                      data-dock-item
+                      className={`dock-item flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border ${
+                        isActive ? 'dock-pop border-pine-200 bg-surface text-pine-700' : 'border-line bg-surface text-ink-muted group-hover:text-pine-700'
                       }`}
                     >
                       <Icon className="h-4 w-4" />
@@ -395,60 +408,25 @@ export default function App() {
         ))}
       </div>
 
-      <div className="space-y-3 border-t border-line p-4">
-        <div className="rounded-2xl border border-line bg-canvas-alt/60 p-4">
-          <div className="flex items-center gap-2 text-xs font-semibold text-ink">
-            <Shield className="h-3.5 w-3.5 text-pine-700" />
-            Policy gate
-          </div>
-          <p className="mt-1.5 text-[11px] leading-relaxed text-ink-muted">
-            R0–R5 intercepts every tool call out-of-band. Toggle to compare against an unprotected baseline.
-          </p>
-          <button
-            type="button"
-            onClick={() => setFirewallEnabled((prev) => !prev)}
-            className={`mt-3 flex w-full items-center justify-center gap-2 rounded-xl border px-3 py-2 text-[11px] font-semibold uppercase tracking-wider transition-colors ${
-              firewallEnabled
-                ? 'border-allow/25 bg-allow-soft text-allow hover:bg-allow/10'
-                : 'border-deny/25 bg-deny-soft text-deny hover:bg-deny/10'
-            }`}
-          >
-            {firewallEnabled ? (
-              <>
-                <ShieldCheck className="h-3.5 w-3.5" />
-                Firewall active
-              </>
-            ) : (
-              <>
-                <ShieldOff className="h-3.5 w-3.5" />
-                Firewall bypassed
-              </>
-            )}
-          </button>
-        </div>
-
-        <div className="flex items-center justify-between rounded-xl border border-line bg-surface px-3 py-2 text-[11px]">
-          <span className="text-ink-muted">Gateway</span>
-          <span
-            className={`inline-flex items-center gap-1.5 font-semibold ${
-              apiOnline === null ? 'text-ink-muted' : apiOnline ? 'text-allow' : 'text-deny'
-            }`}
-          >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                apiOnline === null ? 'bg-ink-faint' : apiOnline ? 'bg-allow' : 'bg-deny'
-              }`}
-            />
-            {apiOnline === null ? 'Checking' : apiOnline ? 'Online' : 'Offline'}
+      <div className="border-t border-line p-4">
+        <button
+          type="button"
+          onClick={() => setGuideTab(activeTab)}
+          className="flex w-full items-center justify-between rounded-xl border border-line bg-surface px-3.5 py-2.5 text-xs font-medium text-ink-soft transition-colors hover:border-pine-300 hover:bg-pine-50 hover:text-pine-800"
+        >
+          <span className="inline-flex items-center gap-2">
+            <BookOpen className="h-3.5 w-3.5" />
+            How this page works
           </span>
-        </div>
+          <Sparkles className="h-3 w-3 text-clay-500" />
+        </button>
       </div>
     </div>
   );
 
   return (
     <div className="min-h-screen bg-canvas text-ink">
-      <div className="mx-auto flex min-h-screen max-w-[1600px]">
+      <div className="mx-auto flex min-h-screen max-w-[1800px]">
         {/* Desktop sidebar */}
         <aside className="sticky top-0 hidden h-screen w-72 shrink-0 border-r border-line bg-surface/80 backdrop-blur-xl lg:block">
           {sidebar}
@@ -485,7 +463,7 @@ export default function App() {
 
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="sticky top-0 z-40 border-b border-line/80 bg-canvas/85 backdrop-blur-xl">
-            <div className="flex h-16 items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+            <div className="flex h-[72px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-10">
               <div className="flex min-w-0 items-center gap-3">
                 <button
                   ref={menuButtonRef}
@@ -541,6 +519,16 @@ export default function App() {
                   <span className="hidden sm:inline">{firewallEnabled ? 'Protected' : 'Bypassed'}</span>
                 </button>
 
+                <button
+                  type="button"
+                  onClick={() => setGuideTab(activeTab)}
+                  title={`How ${active.label} works`}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-[11px] font-medium text-ink-soft transition-colors hover:border-pine-300 hover:bg-pine-50 hover:text-pine-800"
+                >
+                  <BookOpen className="h-3.5 w-3.5" />
+                  <span className="hidden md:inline">How it works</span>
+                </button>
+
                 <div className="ml-1 hidden items-center gap-2.5 rounded-full border border-line bg-surface py-1 pl-1 pr-3 sm:flex">
                   <span className="flex h-7 w-7 items-center justify-center rounded-full bg-pine-solid text-[11px] font-semibold text-white">
                     {initials(user.name)}
@@ -566,40 +554,55 @@ export default function App() {
             </div>
           </header>
 
-          <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-            {activeTab === 'overview' && (
-              <OverviewView contract={contract} firewallEnabled={firewallEnabled} onNavigate={navigate} />
-            )}
-            {activeTab === 'contract' && (
-              <ContractView
-                contract={contract}
-                onChange={setContract}
-                onOpenSimulator={() => navigate('simulator')}
-              />
-            )}
-            {activeTab === 'simulator' && (
-              <PolicySimulatorView contract={contract} onOpenContract={() => navigate('contract')} />
-            )}
-            {activeTab === 'sandbox' && (
-              <SandboxView
-                contract={contract}
-                onSessionChange={(sessionId) =>
-                  setContract((current) => ({ ...current, session_id: sessionId }))
-                }
-              />
-            )}
-            {activeTab === 'mailbox' && <MailboxView />}
-            {activeTab === 'benchmarks' && <BenchmarksView />}
-            {activeTab === 'approvals' && (
-              <ApprovalsView
-                onOpenSandbox={() => navigate('sandbox')}
-                onChanged={() => void refreshApprovals()}
-              />
-            )}
-            {activeTab === 'audit' && <AuditLogView onOpenSandbox={() => navigate('sandbox')} />}
+          <main className="flex-1 px-5 py-8 sm:px-8 lg:px-10 lg:py-10 xl:px-14 xl:py-12">
+            <div className="mx-auto w-full max-w-[1360px]">
+              {activeTab === 'overview' && (
+                <OverviewView
+                  contract={contract}
+                  firewallEnabled={firewallEnabled}
+                  onNavigate={navigate}
+                  onOpenGuide={(tab) => setGuideTab(tab ?? 'overview')}
+                />
+              )}
+              {activeTab === 'contract' && (
+                <ContractView
+                  contract={contract}
+                  onChange={setContract}
+                  onOpenSimulator={() => navigate('simulator')}
+                />
+              )}
+              {activeTab === 'simulator' && (
+                <PolicySimulatorView contract={contract} onOpenContract={() => navigate('contract')} />
+              )}
+              {activeTab === 'sandbox' && (
+                <SandboxView
+                  contract={contract}
+                  onSessionChange={(sessionId) =>
+                    setContract((current) => ({ ...current, session_id: sessionId }))
+                  }
+                />
+              )}
+              {activeTab === 'mailbox' && <MailboxView />}
+              {activeTab === 'benchmarks' && <BenchmarksView />}
+              {activeTab === 'approvals' && (
+                <ApprovalsView
+                  onOpenSandbox={() => navigate('sandbox')}
+                  onChanged={() => void refreshApprovals()}
+                />
+              )}
+              {activeTab === 'audit' && <AuditLogView onOpenSandbox={() => navigate('sandbox')} />}
+            </div>
           </main>
         </div>
       </div>
+
+      {guideTab && (
+        <FeatureGuideModal
+          tab={guideTab}
+          onClose={() => setGuideTab(null)}
+          onNavigate={(tab) => navigate(tab)}
+        />
+      )}
     </div>
   );
 }

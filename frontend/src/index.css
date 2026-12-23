@@ -109,6 +109,12 @@
 @layer base {
   html {
     scroll-behavior: smooth;
+    scroll-padding-top: 88px;
+  }
+
+  :where(button, a, input, select, textarea):focus-visible {
+    outline: 2px solid rgb(var(--pine-500) / 0.75);
+    outline-offset: 2px;
   }
 
   html,
@@ -173,7 +179,7 @@
   }
 
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-pine-solid px-4 py-2.5 text-sm font-semibold text-white shadow-[0_12px_26px_-14px_rgba(12,74,59,0.9)] transition-all hover:bg-pine-solid-hover active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-pine-700 px-4 py-2.5 text-sm font-semibold text-white shadow-lg transition-all hover:bg-pine-600 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .btn-ghost {
@@ -181,7 +187,7 @@
   }
 
   .btn-clay {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-clay-solid px-4 py-2.5 text-sm font-semibold text-white shadow-[0_12px_26px_-14px_rgba(196,90,45,0.9)] transition-all hover:bg-clay-solid-hover active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-clay-500 px-4 py-2.5 text-sm font-semibold text-white shadow-lg transition-all hover:bg-clay-400 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .eyebrow {
@@ -312,6 +318,107 @@
   transform-style: preserve-3d;
 }
 
+/* Pointer-following spotlight (CursorGlow). */
+.cursor-glow {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 30;
+  width: 500px;
+  height: 500px;
+  margin: -250px 0 0 -250px;
+  border-radius: 9999px;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    circle,
+    rgb(var(--pine-500) / 0.17) 0%,
+    rgb(var(--pine-500) / 0.07) 34%,
+    transparent 68%
+  );
+  filter: blur(4px);
+  transition: opacity 420ms ease;
+  will-change: transform, opacity;
+}
+
+.cursor-glow[data-visible='true'] {
+  opacity: 1;
+}
+
+/* macOS-dock style proximity magnification. The hook writes --dock-* vars. */
+.dock-item {
+  transform: translate3d(var(--dock-x, 0px), var(--dock-y, 0px), 0) scale(var(--dock-scale, 1));
+  transition:
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 220ms ease,
+    border-color 220ms ease,
+    color 220ms ease,
+    box-shadow 220ms ease;
+  will-change: transform;
+}
+
+@keyframes dockPop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.16);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.dock-pop {
+  animation: dockPop 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes simPulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgb(var(--pine-500) / 0);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgb(var(--pine-500) / 0.12);
+  }
+}
+
+.sim-step-active {
+  animation: simPulse 1.05s ease-in-out infinite;
+}
+
+@keyframes stepIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-step-in {
+  animation: stepIn 0.32s ease-out both;
+}
+
+@keyframes sheenSweep {
+  from {
+    transform: translateX(-120%);
+  }
+  to {
+    transform: translateX(220%);
+  }
+}
+
+.sim-sheen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.28), transparent);
+  animation: sheenSweep 1.5s ease-in-out infinite;
+}
+
 /* While the theme flips, paint every surface once with the same easing so the
    page crossfades instead of snapping between palettes. */
 html.theme-transition,
@@ -340,8 +447,19 @@ html.theme-transition *::after {
   }
   .animate-fade-slide,
   .animate-soft-pulse,
-  .animate-float-slow {
+  .animate-float-slow,
+  .dock-pop,
+  .animate-step-in,
+  .sim-step-active,
+  .sim-sheen::after {
     animation: none;
+  }
+  .cursor-glow {
+    display: none;
+  }
+  .dock-item {
+    transform: none;
+    transition: none;
   }
   html {
     scroll-behavior: auto;
