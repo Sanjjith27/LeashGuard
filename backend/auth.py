@@ -412,7 +412,10 @@ class AuthService:
             )
 
         generic_response = {
-            "message": f"If an account exists for {clean_email}, a 6-digit verification code has been sent.",
+            "message": (
+                f"If an account exists for {clean_email}, "
+                "a 6-digit verification code has been sent."
+            ),
             "email": clean_email,
             "expires_in_seconds": OTP_TTL_MINUTES * 60,
             "cooldown_seconds": OTP_RESEND_COOLDOWN_SECONDS,

@@ -522,7 +522,13 @@ def test_sandbox_reset_removes_only_injected_mail(seeded_client: TestClient) -> 
 def test_email_otp_requires_configured_provider(
     seeded_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    for var in ("RESEND_API_KEY", "RESEND_FROM_EMAIL", "SMTP_HOST", "BREVO_API_KEY", "BREVO_SENDER_EMAIL"):
+    for var in (
+        "RESEND_API_KEY",
+        "RESEND_FROM_EMAIL",
+        "SMTP_HOST",
+        "BREVO_API_KEY",
+        "BREVO_SENDER_EMAIL",
+    ):
         monkeypatch.delenv(var, raising=False)
 
     res = seeded_client.post("/api/auth/otp/send", json={"email": "person@example.com"})
@@ -541,7 +547,11 @@ def test_email_otp_full_lifecycle_send_cooldown_attempts_expiry_and_verify(
 
     class FakeSender:
         def send_otp(
-            self, recipient: str, code: str, purpose: str = "email verification", ttl_minutes: int = 5
+            self,
+            recipient: str,
+            code: str,
+            purpose: str = "email verification",
+            ttl_minutes: int = 5,
         ) -> None:
             sent_codes.append((recipient, code))
 
@@ -579,7 +589,10 @@ def test_email_otp_full_lifecycle_send_cooldown_attempts_expiry_and_verify(
 
     # Confirm OTP is NOT stored in plaintext in SQLite.
     with sqlite3.connect(backend.main.DB_PATH) as conn:
-        row = conn.execute("SELECT code_hash FROM email_otps WHERE email = ?", ("alice@example.com",)).fetchone()
+        row = conn.execute(
+            "SELECT code_hash FROM email_otps WHERE email = ?",
+            ("alice@example.com",),
+        ).fetchone()
         assert row is not None
         assert row[0] != code
 
@@ -626,7 +639,8 @@ def test_email_otp_full_lifecycle_send_cooldown_attempts_expiry_and_verify(
     new_code = sent_codes[-1][1]
     with sqlite3.connect(backend.main.DB_PATH) as conn:
         conn.execute(
-            "UPDATE email_otps SET expires_at = '2020-01-01T00:00:00+00:00' WHERE email = ? AND consumed = 0",
+            "UPDATE email_otps SET expires_at = '2020-01-01T00:00:00+00:00' "
+            "WHERE email = ? AND consumed = 0",
             ("alice@example.com",),
         )
         conn.commit()
@@ -639,7 +653,11 @@ def test_email_otp_full_lifecycle_send_cooldown_attempts_expiry_and_verify(
     # 8. Forgot-password OTP flow: cannot reset without OTP verification, and new password works.
     no_verify = seeded_client.post(
         "/api/auth/reset-password",
-        json={"email": "alice@example.com", "reset_token": "forged", "new_password": "NewStrongPass2!"},
+        json={
+            "email": "alice@example.com",
+            "reset_token": "forged",
+            "new_password": "NewStrongPass2!",
+        },
     )
     assert no_verify.status_code == 400
 

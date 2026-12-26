@@ -243,7 +243,8 @@ class SmtpEmailSender:
         message.add_alternative(html_body, subtype="html")
 
         logger.warning(
-            "[SMTP] Sending OTP email | smtp_auth_user=%s | sender=%s | mime_to=%s | envelope_to=%s",
+            "[SMTP] Sending OTP email | smtp_auth_user=%s | sender=%s | "
+            "mime_to=%s | envelope_to=%s",
             self.username,
             self.sender_email,
             message["To"],
@@ -274,7 +275,9 @@ class SmtpEmailSender:
                         to_addrs=[clean_recipient],
                     )
         except smtplib.SMTPAuthenticationError as error:
-            raise EmailDeliveryError("SMTP authentication failed. Check SMTP credentials.") from error
+            raise EmailDeliveryError(
+                "SMTP authentication failed. Check SMTP credentials."
+            ) from error
         except (smtplib.SMTPException, OSError) as error:
             raise EmailDeliveryError("The SMTP server could not deliver the email.") from error
 
@@ -346,7 +349,8 @@ class BrevoEmailSender:
             ),
             "textContent": (
                 f"Your {purpose} verification code is {code}. "
-                f"It expires in {ttl_minutes} minutes. If you did not request it, ignore this email."
+                f"It expires in {ttl_minutes} minutes. "
+                "If you did not request it, ignore this email."
             ),
         }
         try:
