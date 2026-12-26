@@ -34,6 +34,16 @@ def seeded_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient
     return TestClient(app)
 
 
+def test_root_returns_service_metadata() -> None:
+    response = TestClient(app).get("/")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["service"] == "leashguard"
+    assert payload["status"] == "ok"
+    assert payload["docs"] == "/docs"
+    assert payload["health"] == "/health"
+
+
 def test_health() -> None:
     response = TestClient(app).get("/health")
     assert response.status_code == 200

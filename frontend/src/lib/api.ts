@@ -130,6 +130,15 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<ApiResul
     }
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
+      const hasDetail =
+        Boolean(body && typeof body === 'object' && 'detail' in body) &&
+        Boolean((body as { detail: unknown }).detail);
+      if (res.status >= 500 && !hasDetail) {
+        return {
+          status: 'error',
+          message: 'Backend unreachable on http://localhost:8000. Start uvicorn backend.main:app --reload.',
+        };
+      }
       return {
         status: 'error',
         message: errorDetail(body, `Backend returned HTTP ${res.status}`),

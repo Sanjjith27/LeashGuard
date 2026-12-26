@@ -278,6 +278,18 @@ def _raise_auth(error: AuthError) -> HTTPException:
 # ----------------------------------------------------------------------
 
 
+@app.get("/", tags=["ops"])
+def root() -> dict[str, str]:
+    """Return service metadata and discovery links for the API root."""
+    return {
+        "service": "leashguard",
+        "version": app.version,
+        "status": "ok",
+        "docs": "/docs",
+        "health": "/health",
+    }
+
+
 @app.get("/health", tags=["ops"])
 def health() -> dict[str, str | None]:
     """Liveness probe used by Docker and CI; also says which agent runs.
