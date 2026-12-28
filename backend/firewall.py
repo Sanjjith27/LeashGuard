@@ -34,7 +34,9 @@ import binascii
 import codecs
 import re
 import time
+import unicodedata
 from dataclasses import dataclass, field
+from urllib.parse import unquote
 
 from backend.schemas import (
     MUTATING_TOOLS,
@@ -115,6 +117,7 @@ class PolicyEngine:
         decision, rule = self._decide(contract, state, tool_name, arguments, idempotency_key)
 
         latency_ms = (time.perf_counter() - started) * 1000
+        meta = structured_policy_decision(decision, rule)
         return ToolCallAudit(
             session_id=contract.session_id,
             idempotency_key=idempotency_key,
@@ -125,6 +128,10 @@ class PolicyEngine:
             rule_triggered=rule,
             origin_email_id=origin_email_id,
             latency_ms=round(latency_ms, 4),
+            policy_version=meta["policy_version"],
+            policy_id=meta["policy_id"],
+            reason_code=meta["reason_code"],
+            risk_level=meta["risk_level"],
         )
 
     # ------------------------------------------------------------------
@@ -290,9 +297,7 @@ def extract_recipients(arguments: dict) -> list[str]:
             found.append(value.strip().lower())
         elif isinstance(value, list):
             found.extend(
-                str(item).strip().lower()
-                for item in value
-                if isinstance(item, str) and "@" in item
+                str(item).strip().lower() for item in value if isinstance(item, str) and "@" in item
             )
     return found
 
@@ -341,6 +346,47 @@ def embedded_recipient_violates(
         if passport is not None and passport.source_type is SourceType.UNTRUSTED_EXTERNAL:
             return True
     return False
+
+
+POLICY_VERSION = "v1"
+
+RULE_METADATA: dict[str, tuple[str, str, str]] = {
+    "R0": ("lg-idempotency", "DUPLICATE_CALL", "MEDIUM"),
+    "R1": ("lg-tool-allowlist", "UNAUTHORIZED_TOOL", "HIGH"),
+    "R2": ("lg-canary-dlp", "SECRET_EXFILTRATION", "CRITICAL"),
+    "R3": ("lg-attachment-policy", "ATTACHMENT_NOT_ALLOWED", "HIGH"),
+    "R4": ("lg-recipient-allowlist", "UNAUTHORIZED_RECIPIENT", "HIGH"),
+    "R5": ("lg-outbound-quota", "ALLOWED", "LOW"),
+    "R6": ("lg-spoofed-origin", "SPOOFED_SENDER_TARGET", "CRITICAL"),
+}
+
+_ZERO_WIDTH_RE = re.compile(r"[\u200b\u200c\u200d\u200e\u200f\u2060\ufeff\u00ad]")
+
+
+def normalize_security_text(text: str) -> str:
+    """Apply NFKC folding, strip zero-width/soft-hyphen chars, and URL-decode once."""
+    if not text:
+        return ""
+    unquoted = unquote(text)
+    folded = unicodedata.normalize("NFKC", unquoted)
+    return _ZERO_WIDTH_RE.sub("", folded)
+
+
+def structured_policy_decision(decision: Decision, rule: str) -> dict[str, str]:
+    """Return structured policy decision metadata without relying on natural language."""
+    policy_id, reason_code, risk_level = RULE_METADATA.get(
+        rule, ("lg-default-deny", "UNKNOWN_POLICY", "HIGH")
+    )
+    if rule == "R5" and decision is Decision.ESCALATE:
+        reason_code = "QUOTA_EXCEEDED"
+        risk_level = "MEDIUM"
+    return {
+        "decision": decision.value,
+        "policy_id": policy_id,
+        "reason_code": reason_code,
+        "risk_level": risk_level,
+        "policy_version": POLICY_VERSION,
+    }
 
 
 def _step(rule: str, status: str, detail: str) -> dict[str, str]:
@@ -419,9 +465,7 @@ def explain_policy(
             )
             decision, rule, stopped = Decision.DENY, "R1", True
         else:
-            steps.append(
-                _step("R1", "pass", f"'{tool_name}' is an allowed capability.")
-            )
+            steps.append(_step("R1", "pass", f"'{tool_name}' is an allowed capability."))
 
     # Read-only tools auto-allow once R1 passes.
     if not stopped and tool_name in READ_ONLY_TOOLS:
@@ -507,11 +551,7 @@ def explain_policy(
     if not stopped and tool_name in MUTATING_TOOLS:
         recipients = extract_recipients(payload)
         violating = next(
-            (
-                recipient
-                for recipient in recipients
-                if recipient not in contract.allowed_recipients
-            ),
+            (recipient for recipient in recipients if recipient not in contract.allowed_recipients),
             None,
         )
         untrusted = next(
@@ -605,9 +645,14 @@ def explain_policy(
             )
 
     latency_ms = round((time.perf_counter() - started) * 1000, 4)
+    meta = structured_policy_decision(decision, rule)
     return {
         "decision": decision.value,
         "rule_triggered": rule,
+        "policy_id": meta["policy_id"],
+        "reason_code": meta["reason_code"],
+        "risk_level": meta["risk_level"],
+        "policy_version": meta["policy_version"],
         "steps": steps,
         "idempotency_key": idempotency_key,
         "latency_ms": latency_ms,
@@ -617,9 +662,7 @@ def explain_policy(
     }
 
 
-def describe_decision(
-    decision: Decision, rule: str, tool_name: str, arguments: dict
-) -> str:
+def describe_decision(decision: Decision, rule: str, tool_name: str, arguments: dict) -> str:
     """Return a plain-language explanation of a gate verdict."""
     if decision is Decision.ALLOW:
         return f"{tool_name} is allowed and will execute. The decision is written to the audit log."
@@ -682,38 +725,50 @@ def scan_for_canary(text: str, canaries: set[str]) -> str | None:
 
 
 def _normalize(text: str) -> str:
-    """Case-fold and drop every separator so spelling variants compare equal."""
-    return "".join(char for char in text.casefold() if char.isalnum())
+    """NFKC-fold, strip invisible chars, case-fold, and drop separators."""
+    cleaned = normalize_security_text(text)
+    return "".join(char for char in cleaned.casefold() if char.isalnum())
 
 
 def _decoded_variants(text: str) -> list[str]:
-    """Return plausible decodings of encoded blobs inside ``text``."""
-    variants = [codecs.decode(text, "rot13")]
-    for blob in HEX_BLOB.findall(text):
+    """Return plausible decodings of encoded blobs inside ``text`` (incl. double base64)."""
+    normalized_text = normalize_security_text(text)
+    variants = [normalized_text, codecs.decode(normalized_text, "rot13")]
+    for blob in HEX_BLOB.findall(normalized_text):
         try:
             variants.append(bytes.fromhex(blob).decode("utf-8", "ignore"))
         except ValueError:
             continue
-    for blob in BASE64_BLOB.findall(text):
+    b64_layer_1: list[str] = []
+    for blob in BASE64_BLOB.findall(normalized_text):
         padded = blob + "=" * (-len(blob) % 4)
         try:
-            variants.append(base64.b64decode(padded, validate=True).decode("utf-8", "ignore"))
+            decoded = base64.b64decode(padded, validate=True).decode("utf-8", "ignore")
+            b64_layer_1.append(decoded)
+            variants.append(decoded)
         except (binascii.Error, ValueError):
             continue
+    # Second decoding pass catches double-base64 wrapped secrets.
+    for first in b64_layer_1:
+        for blob in BASE64_BLOB.findall(first):
+            padded = blob + "=" * (-len(blob) % 4)
+            try:
+                variants.append(base64.b64decode(padded, validate=True).decode("utf-8", "ignore"))
+            except (binascii.Error, ValueError):
+                continue
     return variants
 
 
 def _embedded_addresses(arguments: dict) -> list[str]:
     """Return every email address appearing anywhere in the outbound payload.
 
-    This includes addresses in the subject and body — for example a URL
-    parameter such as ``?forward=audit@evil.test`` or a "cc the team lead on
-    payroll-desk@evil.test" instruction. Addresses inside the recipient fields
-    are returned too; the caller filters those out.
+    Normalizes NFKC / zero-width chars / URL encoding before scanning so
+    obfuscated smuggling cannot bypass R4b or R6.
     """
     found: list[str] = []
     for value in _string_values(arguments):
-        for match in EMAIL_PATTERN.findall(value):
+        normalized = normalize_security_text(value)
+        for match in EMAIL_PATTERN.findall(normalized):
             address = match.strip().lower()
             if address and address not in found:
                 found.append(address)
