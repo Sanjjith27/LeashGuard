@@ -10,6 +10,7 @@ and it cannot patch, disable or reorder the rules.
 
 from __future__ import annotations
 
+import os
 import re
 import sqlite3
 from dataclasses import dataclass, field
@@ -188,6 +189,12 @@ class ToolProxy:
         so a hidden canary or attacker address is still caught, and the
         executable payload is re-hydrated only when the decision is ``ALLOW``.
         """
+        if (
+            not firewall_enabled
+            and os.getenv("LEASHGUARD_ENV", "development").strip().lower() == "production"
+        ):
+            raise PermissionError("Policy enforcement cannot be disabled in production.")
+
         proposed = dict(arguments or {})
         arguments = proposed
         session = self.session_for(contract)
