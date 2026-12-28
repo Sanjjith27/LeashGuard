@@ -28,6 +28,7 @@ import {
   fetchMe,
   getStoredToken,
   logoutUser,
+  setUnauthorizedHandler,
   type AuthUser,
   type IntentContract,
 } from './lib/api';
@@ -135,6 +136,7 @@ export default function App() {
   const [contract, setContract] = useState<IntentContract>(INITIAL_CONTRACT);
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
   const [agentLabel, setAgentLabel] = useState<string | null>(null);
+  const [demoEnabled, setDemoEnabled] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try {
@@ -166,8 +168,15 @@ export default function App() {
 
   // Restore session and probe the gateway once on load.
   useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setUser(null);
+      setAuthNotice('Your session expired. Please sign in again.');
+      setRoute('login');
+      pushPath('/login');
+    });
     void checkHealth().then((res) => {
       setApiOnline(res.status === 'ok');
+      setDemoEnabled(Boolean(res.data?.demo_user_enabled));
       if (res.data?.agent) {
         setAgentLabel(res.data.agent === 'llm' ? (res.data.model ?? 'model') : 'Demo (offline)');
       }
@@ -185,6 +194,7 @@ export default function App() {
       }
       setAuthChecked(true);
     });
+    return () => setUnauthorizedHandler(null);
   }, []);
 
   // Keep the route in sync with browser back / forward.
@@ -306,6 +316,7 @@ export default function App() {
           else openLanding();
         }}
         notice={authNotice}
+        demoEnabled={demoEnabled}
       />
     );
   }
@@ -351,6 +362,7 @@ export default function App() {
           else openLanding();
         }}
         notice={authNotice ?? 'Sign in to open the operator console.'}
+        demoEnabled={demoEnabled}
       />
     );
   }
@@ -613,7 +625,10 @@ export default function App() {
                   </span>
                   <span className="leading-tight">
                     <span className="block max-w-[130px] truncate text-xs font-semibold text-ink">{user.name}</span>
-                    <span className="block max-w-[130px] truncate text-[10px] text-ink-faint">{user.email}</span>
+                    <span className="block max-w-[130px] truncate text-[10px] text-ink-faint">
+                      {user.role ? `${user.role} · ` : ''}
+                      {user.email}
+                    </span>
                   </span>
                 </div>
 

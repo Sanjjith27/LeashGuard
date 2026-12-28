@@ -11,6 +11,6 @@ Tracking every milestone from Phase Zero audit through production hardening, wit
 | M4 | Database reliability, PostgreSQL support & migrations | `feat/m4-database-migrations` | Completed | Verified in test_migrations_m4.py (SQLite); PG DDL ready |
 | M5 | Provenance & deterministic policy engine hardening | `feat/m5-provenance-policy-hardening` | Completed | 47/47 policy+firewall+schema tests pass; ruff clean |
 | M6 | Secure connectors, tamper-evident audit log & observability | `feat/m6-audit-chain-connectors` | Completed | 22/22 audit+chain+Gmail tests pass; ruff clean |
-| M7 | Frontend production upgrade | Pending | Not started | — |
+| M7 | Frontend production upgrade | `feat/m7-frontend-hardening` | Completed | 28/28 vitest pass, tsc pass, vite build pass |
 | M8 | Adversarial evaluation framework & research report | Pending | Not started | — |
 | M9 | Docker, CI/CD hardening & complete documentation | Pending | Not started | — |

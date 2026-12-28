@@ -14,7 +14,14 @@ import {
 } from 'lucide-react';
 import PassportChip from '../components/PassportChip';
 import StatusBadge from '../components/StatusBadge';
-import { auditExportUrl, fetchAuditLog, type AuditResponse, type ToolCallAudit } from '../lib/api';
+import {
+  auditExportUrl,
+  downloadAuthenticatedAuditExport,
+  fetchAuditLog,
+  verifyAuditChain,
+  type AuditResponse,
+  type ToolCallAudit,
+} from '../lib/api';
 import { formatDateTime, formatMs, ruleLabel } from '../lib/format';
 
 interface AuditLogViewProps {
@@ -38,6 +45,31 @@ export default function AuditLogView({ onOpenSandbox }: AuditLogViewProps) {
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [offset, setOffset] = useState(0);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [chainStatus, setChainStatus] = useState<string | null>(null);
+  const [chainValid, setChainValid] = useState<boolean | null>(null);
+
+  async function handleVerifyChain() {
+    setChainStatus('Verifying hash chain…');
+    const res = await verifyAuditChain();
+    if (res.status === 'ok' && res.data) {
+      setChainValid(res.data.valid);
+      setChainStatus(
+        res.data.valid
+          ? `Integrity verified across ${res.data.checked} chained audit row(s).`
+          : `Integrity failure detected (${res.data.broken_at.length} break(s)).`
+      );
+    } else {
+      setChainValid(false);
+      setChainStatus(res.message ?? 'Could not verify audit chain.');
+    }
+  }
+
+  async function handleAuthenticatedExport(format: 'csv' | 'json') {
+    const res = await downloadAuthenticatedAuditExport(format, filters);
+    if (res.status === 'error') {
+      setError(res.message ?? 'Export failed.');
+    }
+  }
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -112,9 +144,21 @@ export default function AuditLogView({ onOpenSandbox }: AuditLogViewProps) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleVerifyChain()}
+              className="btn-ghost px-3.5 py-2 text-xs"
+              title="Verify SHA-256 hash-chain continuity across audit rows"
+            >
+              Verify Chain
+            </button>
             <a
               href={auditExportUrl('csv', filters)}
               download
+              onClick={(e) => {
+                e.preventDefault();
+                void handleAuthenticatedExport('csv');
+              }}
               className="btn-ghost px-3.5 py-2 text-xs"
               title="Download the filtered audit trail as CSV"
             >
@@ -124,6 +168,10 @@ export default function AuditLogView({ onOpenSandbox }: AuditLogViewProps) {
             <a
               href={auditExportUrl('json', filters)}
               download
+              onClick={(e) => {
+                e.preventDefault();
+                void handleAuthenticatedExport('json');
+              }}
               className="btn-ghost px-3.5 py-2 text-xs"
               title="Download the filtered audit trail as JSON"
             >
@@ -264,6 +312,19 @@ export default function AuditLogView({ onOpenSandbox }: AuditLogViewProps) {
         <div className="flex items-start gap-2.5 rounded-xl border border-deny/20 bg-deny-soft p-3.5 text-sm text-deny">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
           <span>{error}</span>
+        </div>
+      )}
+
+      {chainStatus && (
+        <div
+          role="status"
+          className={`rounded-xl border p-3 text-xs font-medium ${
+            chainValid === false
+              ? 'border-deny/25 bg-deny-soft text-deny'
+              : 'border-allow/25 bg-allow-soft text-allow'
+          }`}
+        >
+          {chainStatus}
         </div>
       )}
 
@@ -430,6 +491,15 @@ function FragmentRow({
                   <dt className="text-ink-faint">Recorded at</dt>
                   <dd className="text-ink-soft">{entry.created_at}</dd>
                 </div>
+                {entry.reason_code && (
+                  <div>
+                    <dt className="text-ink-faint">Policy decision</dt>
+                    <dd className="font-mono text-ink-soft">
+                      {entry.policy_id ?? 'lg-policy'} · {entry.reason_code}
+                      {entry.risk_level ? ` (${entry.risk_level})` : ''}
+                    </dd>
+                  </div>
+                )}
               </dl>
             </div>
           </td>

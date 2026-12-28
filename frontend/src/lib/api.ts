@@ -5,6 +5,7 @@ import type {
   ApprovalsResponse,
   AuditFilters,
   AuditResponse,
+  AuditVerifyResponse,
   AuthResponse,
   AuthUser,
   EmailsResponse,
@@ -55,6 +56,12 @@ export type {
 } from './types';
 
 const TOKEN_KEY = 'leashguard.token';
+
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
 
 export function getStoredToken(): string | null {
   try {
@@ -120,7 +127,11 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<ApiResul
       headers.Authorization = `Bearer ${token}`;
     }
 
-    const res = await fetch(url, { ...init, headers });
+    const res = await fetch(url, { ...init, headers, credentials: 'include' });
+    if (res.status === 401 && !url.startsWith('/api/auth/login') && !url.startsWith('/api/auth/otp/')) {
+      clearStoredToken();
+      unauthorizedHandler?.();
+    }
     if (res.status === 501) {
       const body = await res.json().catch(() => ({}));
       return {
@@ -338,6 +349,44 @@ export function auditExportUrl(
     q: filters.q,
   });
   return `/api/audit/export${query}`;
+}
+
+export async function downloadAuthenticatedAuditExport(
+  format: 'csv' | 'json',
+  filters: Pick<AuditFilters, 'decision' | 'tool_name' | 'rule' | 'session_id' | 'q'> = {}
+): Promise<ApiResult<null>> {
+  const url = auditExportUrl(format, filters);
+  try {
+    const token = getStoredToken();
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetch(url, { headers, credentials: 'include' });
+    if (res.status === 401) {
+      clearStoredToken();
+      unauthorizedHandler?.();
+      return { status: 'error', message: 'Session expired. Sign in again to export audit logs.' };
+    }
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      return { status: 'error', message: errorDetail(body, `Export failed (HTTP ${res.status}).`) };
+    }
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = `leashguard-audit.${format}`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(objectUrl);
+    return { status: 'ok', data: null };
+  } catch {
+    return { status: 'error', message: 'Could not download audit export.' };
+  }
+}
+
+export function verifyAuditChain(): Promise<ApiResult<AuditVerifyResponse>> {
+  return requestJson<AuditVerifyResponse>('/api/audit/verify');
 }
 
 export function fetchApprovals(): Promise<ApiResult<ApprovalsResponse>> {
