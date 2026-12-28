@@ -20,6 +20,7 @@ DEMO_PASSWORD = "LeashGuard#2026"
 @pytest.fixture()
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     """Run the API against a fresh seeded database with predictable env vars."""
+    from backend.auth import AuthService, Role
     from data.seed_data import connect, init_db, seed
 
     db_path = tmp_path / "leashguard.db"
@@ -27,6 +28,14 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     try:
         init_db(connection)
         seed(connection)
+        auth = AuthService(connection, expose_reset_code=False)
+        token = auth.signup(
+            "Feature Admin",
+            "feature-admin@leashguard.test",
+            "StrongPass1!",
+            tenant_id="tenant_default",
+            role=Role.ADMIN,
+        )["token"]
     finally:
         connection.close()
 
@@ -41,7 +50,9 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
 
     monkeypatch.setattr(backend.agent, "DEFAULT_DB_PATH", str(db_path))
     monkeypatch.setattr(backend.main, "DB_PATH", str(db_path))
-    return TestClient(app)
+    test_client = TestClient(app)
+    test_client.headers.update({"Authorization": f"Bearer {token}"})
+    return test_client
 
 
 def auth_header(token: str) -> dict[str, str]:
@@ -97,8 +108,9 @@ def test_signup_login_me_logout_flow(client: TestClient) -> None:
     me = client.get("/api/auth/me", headers=auth_header(token))
     assert me.status_code == 200
     assert me.json()["user"]["email"] == "new.operator@example.com"
-    assert client.get("/api/auth/me").status_code == 401
-    assert client.get("/api/auth/me", headers=auth_header("bogus-token")).status_code == 401
+    anon = TestClient(app)
+    assert anon.get("/api/auth/me").status_code == 401
+    assert anon.get("/api/auth/me", headers=auth_header("bogus-token")).status_code == 401
 
     wrong = client.post(
         "/api/auth/login",
@@ -116,15 +128,13 @@ def test_signup_login_me_logout_flow(client: TestClient) -> None:
 
     logout = client.post("/api/auth/logout", headers=auth_header(second_token))
     assert logout.status_code == 200
-    assert client.get("/api/auth/me", headers=auth_header(second_token)).status_code == 401
+    assert anon.get("/api/auth/me", headers=auth_header(second_token)).status_code == 401
     # Only the presented session is revoked; the earlier session stays live.
-    assert client.get("/api/auth/me", headers=auth_header(token)).status_code == 200
+    assert anon.get("/api/auth/me", headers=auth_header(token)).status_code == 200
 
 
 def test_demo_operator_can_sign_in(client: TestClient) -> None:
-    response = client.post(
-        "/api/auth/login", json={"email": DEMO_EMAIL, "password": DEMO_PASSWORD}
-    )
+    response = client.post("/api/auth/login", json={"email": DEMO_EMAIL, "password": DEMO_PASSWORD})
     assert response.status_code == 200
     assert response.json()["user"]["name"] == "Demo Operator"
 
@@ -182,7 +192,8 @@ def test_password_reset_flow_and_session_revocation(client: TestClient) -> None:
     assert reset.status_code == 200
 
     # Existing sessions are revoked by the password change.
-    assert client.get("/api/auth/me", headers=auth_header(old_token)).status_code == 401
+    anon = TestClient(app)
+    assert anon.get("/api/auth/me", headers=auth_header(old_token)).status_code == 401
     assert (
         client.post(
             "/api/auth/login",
@@ -212,9 +223,9 @@ def test_password_reset_flow_and_session_revocation(client: TestClient) -> None:
 
 def test_reset_code_locks_after_max_attempts(client: TestClient) -> None:
     signup(client, "lock@example.com")
-    code = client.post(
-        "/api/auth/forgot-password", json={"email": "lock@example.com"}
-    ).json()["dev_code"]
+    code = client.post("/api/auth/forgot-password", json={"email": "lock@example.com"}).json()[
+        "dev_code"
+    ]
     wrong_code = "000000" if code != "000000" else "111111"
 
     for _ in range(5):

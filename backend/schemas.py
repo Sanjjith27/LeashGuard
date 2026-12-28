@@ -136,6 +136,8 @@ class ToolCallAudit(BaseModel):
     origin_email_id: str | None = None
     latency_ms: float = Field(default=0.0, ge=0.0)
     created_at: str = Field(default_factory=utcnow)
+    tenant_id: str = "tenant_default"
+    principal_id: str | None = None
 
 
 class PendingApproval(BaseModel):
