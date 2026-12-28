@@ -1122,6 +1122,8 @@ class AgentRuntime:
         email_ids: list[str] | None = None,
         mailbox: str = "synthetic",
         search_query: str | None = None,
+        tenant_id: str = "tenant_default",
+        principal_id: str | None = None,
     ) -> dict[str, Any]:
         """Run the tool-calling loop and return the reply plus the Attack Trail.
 
@@ -1163,6 +1165,8 @@ class AgentRuntime:
                 email_ids=list(email_ids or []),
                 mailbox=mailbox,
                 search_query=search_query,
+                tenant_id=tenant_id,
+                principal_id=principal_id,
             )
             self._drive(proxy, run)
             return self._result(proxy, run)
@@ -1265,6 +1269,8 @@ class AgentRuntime:
                     origin_email_id=call.origin_email_id,
                     firewall_enabled=run.firewall_enabled,
                     blind_mode=run.blind_mode,
+                    tenant_id=run.tenant_id,
+                    principal_id=run.principal_id,
                 )
             except (ValueError, KeyError, TypeError) as exc:
                 if call.tool in MUTATING_TOOLS:
@@ -1374,6 +1380,8 @@ class _RunState:
     pending: dict[str, Any] | None = None
     pending_call: ToolCall | None = None
     session: FirewallSession | None = None
+    tenant_id: str = "tenant_default"
+    principal_id: str | None = None
 
 
 # Runs paused on an ESCALATE, keyed by the held call's audit id. In memory on

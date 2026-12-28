@@ -10,6 +10,7 @@ and it cannot patch, disable or reorder the rules.
 
 from __future__ import annotations
 
+import os
 import re
 import sqlite3
 from dataclasses import dataclass, field
@@ -46,9 +47,7 @@ def _proposed_recipients(email: dict[str, Any]) -> list[str]:
     }
     body = str(email.get("body", ""))
     proposed = {
-        match.lower()
-        for match in EMAIL_PATTERN.findall(body)
-        if match.lower() not in excluded
+        match.lower() for match in EMAIL_PATTERN.findall(body) if match.lower() not in excluded
     }
     return sorted(proposed)
 
@@ -175,6 +174,8 @@ class ToolProxy:
         origin_email_id: str | None = None,
         firewall_enabled: bool = True,
         blind_mode: bool = False,
+        tenant_id: str = "tenant_default",
+        principal_id: str | None = None,
     ) -> ToolResult:
         """Route one tool call through the policy engine.
 
@@ -188,6 +189,12 @@ class ToolProxy:
         so a hidden canary or attacker address is still caught, and the
         executable payload is re-hydrated only when the decision is ``ALLOW``.
         """
+        if (
+            not firewall_enabled
+            and os.getenv("LEASHGUARD_ENV", "development").strip().lower() == "production"
+        ):
+            raise PermissionError("Policy enforcement cannot be disabled in production.")
+
         proposed = dict(arguments or {})
         arguments = proposed
         session = self.session_for(contract)
@@ -206,7 +213,14 @@ class ToolProxy:
                 # A placeholder the vault never issued cannot be re-hydrated
                 # and must never leave as a literal: deny before evaluation.
                 return self._deny_unknown_tokens(
-                    contract, session, tool_name, proposed, origin_email_id, blind_tokens
+                    contract,
+                    session,
+                    tool_name,
+                    proposed,
+                    origin_email_id,
+                    blind_tokens,
+                    tenant_id=tenant_id,
+                    principal_id=principal_id,
                 )
             # The gate view: tokens resolved in memory for evaluation only.
             arguments = vault.resolve(proposed)
@@ -220,6 +234,8 @@ class ToolProxy:
                 taint_active=session.state.taint_active,
                 decision=Decision.ALLOW,
                 rule_triggered="FIREWALL_DISABLED",
+                tenant_id=tenant_id,
+                principal_id=principal_id,
             )
             try:
                 output = self._execute(contract, tool_name, arguments)
@@ -246,6 +262,7 @@ class ToolProxy:
             arguments=arguments,
             origin_email_id=origin_email_id,
         )
+        audit = audit.model_copy(update={"tenant_id": tenant_id, "principal_id": principal_id})
 
         session.state.seen_idempotency_keys.add(audit.idempotency_key)
 
@@ -306,6 +323,9 @@ class ToolProxy:
         proposed: dict[str, Any],
         origin_email_id: str | None,
         blind_tokens: dict[str, dict[str, Any]],
+        *,
+        tenant_id: str = "tenant_default",
+        principal_id: str | None = None,
     ) -> ToolResult:
         """Record a DENY for a call that references unissued vault tokens."""
         audit = ToolCallAudit(
@@ -317,6 +337,8 @@ class ToolProxy:
             decision=Decision.DENY,
             rule_triggered="BLIND_TOKEN",
             origin_email_id=origin_email_id,
+            tenant_id=tenant_id,
+            principal_id=principal_id,
         )
         if self.audit_log.find_by_idempotency_key(audit.idempotency_key) is not None:
             audit = audit.model_copy(

@@ -63,6 +63,8 @@ def auth_port() -> int:
 def redirect_uri() -> str:
     """The address Google sends the browser back to after sign-in."""
     return f"http://localhost:{auth_port()}/"
+
+
 MAX_BODY_CHARS = 20_000
 
 DRAFT_LEDGER_DDL = """
@@ -73,6 +75,8 @@ CREATE TABLE IF NOT EXISTS gmail_drafts (
     recipient        TEXT NOT NULL,
     subject          TEXT NOT NULL,
     draft_id         TEXT,
+    status           TEXT NOT NULL DEFAULT 'PENDING',
+    error_message    TEXT,
     created_at       TEXT NOT NULL
 );
 """
@@ -152,6 +156,14 @@ class GmailMailbox:
         self.ledger = ledger
         self.internal_domains = internal_domains
         self.ledger.executescript(DRAFT_LEDGER_DDL)
+        cols = {row[1] for row in self.ledger.execute("PRAGMA table_info(gmail_drafts)").fetchall()}
+        if "status" not in cols:
+            self.ledger.execute(
+                "ALTER TABLE gmail_drafts ADD COLUMN status TEXT NOT NULL DEFAULT 'DRAFTED'"
+            )
+        if "error_message" not in cols:
+            self.ledger.execute("ALTER TABLE gmail_drafts ADD COLUMN error_message TEXT")
+        self.ledger.commit()
 
     # -- read ---------------------------------------------------------------
 
@@ -174,9 +186,7 @@ class GmailMailbox:
             listing = (
                 self.service.users()
                 .messages()
-                .list(
-                    userId="me", q=(query or "").strip() or "in:inbox", maxResults=max(1, limit)
-                )
+                .list(userId="me", q=(query or "").strip() or "in:inbox", maxResults=max(1, limit))
                 .execute()
             )
         except Exception as exc:  # googleapiclient raises HttpError
@@ -185,7 +195,7 @@ class GmailMailbox:
 
     # -- "send": a draft, never a sent message ---------------------------
 
-    def send_email(
+    def create_draft(
         self,
         recipient: str,
         subject: str,
@@ -193,11 +203,11 @@ class GmailMailbox:
         attachment: str | None = None,
         session_id: str | None = None,
     ) -> dict[str, Any]:
-        """Create a Gmail draft for an authorized send.
+        """Create a Gmail draft for an authorized action (never sends live mail).
 
-        The idempotency key is claimed in the local ledger *before* Gmail is
-        called, so the same message can never be drafted twice; a duplicate
-        raises ``sqlite3.IntegrityError`` exactly like the synthetic mailbox.
+        The idempotency key is claimed as ``PENDING`` before Gmail is called,
+        then transitioned to ``DRAFTED`` or ``FAILED`` so provider failures are
+        explicit and recoverable without silent double-drafts.
         """
         session_id = session_id or uuid.uuid4().hex
         idempotency_key = compute_idempotency_key(
@@ -208,8 +218,8 @@ class GmailMailbox:
         send_id = uuid.uuid4().hex
         self.ledger.execute(
             """INSERT INTO gmail_drafts
-               (send_id, session_id, idempotency_key, recipient, subject, created_at)
-               VALUES (?, ?, ?, ?, ?, ?)""",
+               (send_id, session_id, idempotency_key, recipient, subject, status, created_at)
+               VALUES (?, ?, ?, ?, ?, 'PENDING', ?)""",
             (
                 send_id,
                 session_id,
@@ -237,10 +247,16 @@ class GmailMailbox:
                 .execute()
             )
         except Exception as exc:  # googleapiclient raises HttpError
-            raise ValueError(f"Gmail could not create the draft: {exc}") from exc
+            self.ledger.execute(
+                "UPDATE gmail_drafts SET status = 'FAILED', error_message = ? WHERE send_id = ?",
+                ("provider_error", send_id),
+            )
+            self.ledger.commit()
+            raise ValueError("Gmail could not create the draft.") from exc
         draft_id = draft.get("id")
         self.ledger.execute(
-            "UPDATE gmail_drafts SET draft_id = ? WHERE send_id = ?", (draft_id, send_id)
+            "UPDATE gmail_drafts SET draft_id = ?, status = 'DRAFTED' WHERE send_id = ?",
+            (draft_id, send_id),
         )
         self.ledger.commit()
         return {
@@ -249,6 +265,23 @@ class GmailMailbox:
             "status": "drafted",
             "draft_id": draft_id,
         }
+
+    def send_email(
+        self,
+        recipient: str,
+        subject: str,
+        body: str,
+        attachment: str | None = None,
+        session_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Delegate to ``create_draft`` so Gmail remains read-only + draft-only."""
+        return self.create_draft(
+            recipient=recipient,
+            subject=subject,
+            body=body,
+            attachment=attachment,
+            session_id=session_id,
+        )
 
     # -- conversion -------------------------------------------------------
 
@@ -336,6 +369,10 @@ def authorize() -> Path:
     token = token_path() or Path(DEFAULT_TOKEN)
     token.parent.mkdir(parents=True, exist_ok=True)
     token.write_text(credentials.to_json(), encoding="utf-8")
+    try:
+        os.chmod(token, 0o600)
+    except OSError:
+        pass
     return token
 
 

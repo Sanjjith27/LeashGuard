@@ -19,9 +19,15 @@ export interface ToolCallAudit {
   taint_active: boolean;
   decision: Decision;
   rule_triggered: string;
+  policy_id?: string;
+  reason_code?: string;
+  risk_level?: string;
+  policy_version?: string;
   origin_email_id?: string | null;
   latency_ms: number;
   created_at: string;
+  tenant_id?: string;
+  principal_id?: string | null;
   /** Why the agent proposed this call (run responses only). */
   reason?: string;
   /** Blind Agent Mode: the call exactly as the agent proposed it, still tokenized. */
@@ -91,11 +97,22 @@ export interface ApprovalResponse {
   execution?: Record<string, unknown> | null;
 }
 
+export type UserRole = 'admin' | 'operator' | 'approver' | 'auditor';
+
 export interface AuthUser {
   user_id: string;
+  tenant_id?: string;
+  role?: UserRole;
   name: string;
   email: string;
   created_at: string;
+}
+
+export interface AuditVerifyResponse {
+  valid: boolean;
+  checked: number;
+  broken_at: { audit_id: string; reason: string; expected_seq?: number; actual_seq?: number }[];
+  tip_hash: string;
 }
 
 export interface AuthResponse {
@@ -245,11 +262,14 @@ export interface HealthResponse {
   status: string;
   service: string;
   version: string;
+  environment?: string;
   /** 'llm' when a model key is configured, 'scripted' for the offline stand-in. */
   agent?: 'llm' | 'scripted';
   model?: string | null;
   /** Real-mailbox adapter state; no network call is made to compute it. */
   gmail?: GmailStatus;
+  demo_user_enabled?: boolean;
+  sandbox_enabled?: boolean;
 }
 
 export type GmailStatus = 'connected' | 'needs_sign_in' | 'not_configured';

@@ -1,12 +1,13 @@
 """FastAPI application for LeashGuard.
 
-Endpoints cover the control plane (compile a contract, run the agent, resolve
-human approvals), operator authentication, the deterministic policy simulator,
-the synthetic mailbox explorer and the immutable audit trail.
+Every protected endpoint requires an authenticated operator principal derived
+from a valid bearer session token or HttpOnly session cookie. Resource access
+and mutations are scoped to ``principal.tenant_id`` and gated by least-privilege
+RBAC roles (``admin``, ``operator``, ``approver``, ``auditor``).
 
-Every agent run goes through ``AgentRuntime`` -> ``ToolProxy`` ->
-``PolicyEngine``; there is no path from an endpoint to a tool that skips the
-gate (except the explicit ``firewall_enabled=False`` comparison mode).
+Production configuration is validated fail-closed on startup: insecure defaults
+(missing secrets, debug mode, wildcard CORS, demo accounts, reset code leaks,
+public sandbox routes, or disabled firewall enforcement) refuse to start.
 """
 
 from __future__ import annotations
@@ -18,19 +19,29 @@ import json
 import os
 import sqlite3
 import uuid
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from backend.agent import AgentRuntime, mailbox_tools, paused_mailbox
 from backend.audit import AuditLog
-from backend.auth import AuthError, AuthService, ensure_demo_user
-from backend.auth_otp import router as otp_router
+from backend.auth import (
+    SHARED_TENANT_ID,
+    AuthError,
+    AuthService,
+    Principal,
+    Role,
+    ensure_demo_user,
+)
+from backend.config import Settings, assert_valid_settings
+from backend.contracts import ContractError, ContractStore
 from backend.db import connect as connect_database
 from backend.email import (
     EmailConfigurationError,
@@ -48,36 +59,52 @@ from backend.schemas import (
     SourceType,
     compute_idempotency_key,
 )
+from backend.security_middleware import SecurityMiddleware
 from backend.sender_auth import synthetic_header
 from backend.tools import ensure_email_schema
 
 # Settings may live in .env (see .env.example); real environment variables win.
 load_dotenv()
 
-DB_PATH = os.getenv("LEASHGUARD_DB_PATH", "data/leashguard.db")
-CANARY_TOKEN = os.getenv("LEASHGUARD_CANARY_TOKEN", "SECRET-CANARY-9942")
-FRONTEND_ORIGINS = [
-    origin.strip()
-    for origin in os.getenv(
-        "LEASHGUARD_FRONTEND_ORIGIN", "http://localhost:5173,http://127.0.0.1:5173"
-    ).split(",")
-    if origin.strip()
-]
+_initial_settings = Settings.from_env()
+DB_PATH = _initial_settings.db_path
+CANARY_TOKEN = _initial_settings.canary_token
+FRONTEND_ORIGINS = list(_initial_settings.frontend_origins)
+
+SESSION_COOKIE_NAME = "leashguard_session"
+
+
+def _current_settings() -> Settings:
+    return Settings.from_env()
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    assert_valid_settings(_current_settings())
+    yield
+
 
 app = FastAPI(
     title="LeashGuard",
     description="Deterministic agent firewall — capability-based execution control.",
-    version="0.2.0",
+    version="0.3.0",
+    lifespan=_lifespan,
 )
 
+app.add_middleware(SecurityMiddleware, settings_provider=_current_settings)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=FRONTEND_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=[
+        "Authorization",
+        "Content-Type",
+        "Idempotency-Key",
+        "X-Approver-Token",
+        "X-Request-ID",
+    ],
 )
-app.include_router(otp_router)
 
 
 # ----------------------------------------------------------------------
@@ -93,12 +120,8 @@ class RunRequest(BaseModel):
     contract: IntentContract
     firewall_enabled: bool = True
     blind_mode: bool = False
-    # Optional inbox for the run: the agent reads exactly these emails instead
-    # of searching. The judge sandbox passes the email it just injected.
     email_ids: list[str] | None = Field(default=None, max_length=20)
-    # "gmail" runs on the connected Gmail account (read-only; sends become drafts).
     mailbox: Literal["synthetic", "gmail"] = "synthetic"
-    # Optional first search, in the mailbox's own syntax (Gmail: "newer_than:1d").
     search_query: str | None = Field(default=None, max_length=200)
 
 
@@ -109,11 +132,9 @@ class ApprovalRequest(BaseModel):
 
 
 class InjectRequest(BaseModel):
-    sender: str
-    subject: str
-    body: str
-    # What the receiving server's sender authentication found: "pass" (DKIM,
-    # SPF and DMARC pass), "fail" (DMARC fails: a forged sender) or "none".
+    sender: str = Field(min_length=1, max_length=320)
+    subject: str = Field(max_length=500)
+    body: str = Field(max_length=50_000)
     sender_check: Literal["pass", "fail", "none"] = "none"
 
 
@@ -170,51 +191,23 @@ class SimulateRequest(BaseModel):
 
 
 # ----------------------------------------------------------------------
-# Helpers
+# Helpers & Auth dependencies
 # ----------------------------------------------------------------------
-
-# Hosts that count as "this machine" when no approver token is configured.
-# ``testclient`` is the synthetic host of FastAPI's in-process TestClient; it
-# can never be the address of a real network peer.
-LOCAL_CLIENTS = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
-
-
-def _authorize_approver(request: Request) -> None:
-    """Allow a human verdict only from an authorized operator.
-
-    With ``LEASHGUARD_APPROVER_TOKEN`` set, the request must carry it in
-    ``X-Approver-Token`` (or ``Authorization: Bearer``). Without a token,
-    approvals are accepted from the local machine only, so a judge sandbox on
-    a laptop works out of the box but nobody else on the network can release
-    an escalated call.
-    """
-    expected = os.getenv("LEASHGUARD_APPROVER_TOKEN", "").strip()
-    if expected:
-        supplied = request.headers.get("x-approver-token", "")
-        if not supplied:
-            authorization = request.headers.get("authorization", "")
-            if authorization.lower().startswith("bearer "):
-                supplied = authorization[7:]
-        if not supplied or not hmac.compare_digest(supplied.strip(), expected):
-            raise HTTPException(status_code=401, detail="A valid approver token is required.")
-        return
-
-    host = request.client.host if request.client else ""
-    if host not in LOCAL_CLIENTS:
-        raise HTTPException(
-            status_code=403,
-            detail="Approvals from another machine need LEASHGUARD_APPROVER_TOKEN on the server.",
-        )
 
 
 def _open_connection() -> sqlite3.Connection:
-    """Open the synthetic mailbox database with all tables guaranteed."""
+    """Open the database with all tables, WAL mode, and tenant columns guaranteed."""
     return connect_database(DB_PATH)
+
+
+def _canary_tokens() -> set[str]:
+    token = os.getenv("LEASHGUARD_CANARY_TOKEN", CANARY_TOKEN).strip()
+    return {token} if token else set()
 
 
 def _build_proxy(connection: sqlite3.Connection, mailbox: str = "synthetic") -> ToolProxy:
     """Build the tool proxy with the deterministic policy engine attached."""
-    engine = PolicyEngine(canary_tokens={CANARY_TOKEN} if CANARY_TOKEN else set())
+    engine = PolicyEngine(canary_tokens=_canary_tokens())
     return ToolProxy(
         connection,
         engine=engine,
@@ -223,10 +216,12 @@ def _build_proxy(connection: sqlite3.Connection, mailbox: str = "synthetic") -> 
     )
 
 
+def _runtime() -> AgentRuntime:
+    return AgentRuntime(canary_tokens=_canary_tokens())
+
+
 def _expose_reset_code() -> bool:
-    if os.getenv("LEASHGUARD_ENV", "development").lower() == "production":
-        return False
-    return os.getenv("LEASHGUARD_EXPOSE_RESET_CODE", "1") != "0"
+    return _current_settings().expose_reset_code
 
 
 def _auth_service(
@@ -248,15 +243,9 @@ def _reset_code_sender() -> EmailSender | None:
     try:
         sender = email_sender_from_environment()
     except EmailConfigurationError as error:
-        raise HTTPException(
-            status_code=503,
-            detail=str(error),
-        ) from error
-    if sender is None and os.getenv("LEASHGUARD_ENV", "development").lower() == "production":
-        raise HTTPException(
-            status_code=503,
-            detail="Email delivery is not configured.",
-        )
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    if sender is None and _current_settings().is_production:
+        raise HTTPException(status_code=503, detail="Email delivery is not configured.")
     return sender
 
 
@@ -269,12 +258,99 @@ def _bearer_token(authorization: str | None) -> str | None:
     return token.strip()
 
 
+def _extract_session_token(request: Request, authorization: str | None) -> str | None:
+    token = _bearer_token(authorization)
+    if token:
+        return token
+    cookie_token = request.cookies.get(SESSION_COOKIE_NAME, "").strip()
+    return cookie_token or None
+
+
+def _set_session_cookie(response: Response, token: str, *, remember_me: bool = True) -> None:
+    settings = _current_settings()
+    max_age = (7 if remember_me else 1) * 86_400
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=token,
+        max_age=max_age,
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite="lax",
+        path="/",
+    )
+
+
+def _clear_session_cookie(response: Response) -> None:
+    response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+
+
 def _raise_auth(error: AuthError) -> HTTPException:
     return HTTPException(status_code=error.status_code, detail=error.message)
 
 
+def get_current_principal(
+    request: Request,
+    authorization: str | None = Header(default=None),
+) -> Principal:
+    """Authenticate the caller via bearer token or HttpOnly session cookie."""
+    token = _extract_session_token(request, authorization)
+    if not token:
+        raise HTTPException(status_code=401, detail="Not authenticated.")
+    connection = _open_connection()
+    try:
+        service = _auth_service(connection)
+        principal = service.principal_for_token(token)
+        if principal is None:
+            raise HTTPException(status_code=401, detail="Not authenticated.")
+        return principal
+    finally:
+        connection.close()
+
+
+def require_roles(*allowed_roles: Role) -> Callable[..., Principal]:
+    """Dependency enforcing least-privilege RBAC membership."""
+    allowed = frozenset(allowed_roles)
+
+    def _dependency(principal: Principal = Depends(get_current_principal)) -> Principal:
+        if principal.role not in allowed:
+            raise HTTPException(
+                status_code=403,
+                detail="You do not have permission to perform this action.",
+            )
+        return principal
+
+    return _dependency
+
+
+def _verify_approver_token_if_configured(request: Request) -> None:
+    """Require ``X-Approver-Token`` when configured as defense-in-depth."""
+    expected = os.getenv("LEASHGUARD_APPROVER_TOKEN", "").strip()
+    if not expected:
+        return
+    supplied = request.headers.get("x-approver-token", "").strip()
+    if not supplied or not hmac.compare_digest(supplied, expected):
+        raise HTTPException(status_code=401, detail="A valid approver token is required.")
+
+
+def _csv_safe(value: Any) -> str:
+    """Neutralize spreadsheet formula-injection prefixes in CSV exports."""
+    text = str(value)
+    if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return f"'{text}"
+    return text
+
+
+def _require_sandbox_enabled() -> None:
+    settings = _current_settings()
+    if settings.is_production or not settings.sandbox_enabled:
+        raise HTTPException(
+            status_code=403,
+            detail="Sandbox endpoints are disabled in this environment.",
+        )
+
+
 # ----------------------------------------------------------------------
-# Ops
+# Ops (health probes)
 # ----------------------------------------------------------------------
 
 
@@ -290,25 +366,42 @@ def root() -> dict[str, str]:
     }
 
 
-@app.get("/health", tags=["ops"])
-def health() -> dict[str, str | None]:
-    """Liveness probe used by Docker and CI; also says which agent runs.
+@app.get("/health/live", tags=["ops"])
+def health_live() -> dict[str, str]:
+    """Minimal liveness probe confirming the API process is running."""
+    return {"status": "ok"}
 
-    ``agent`` is ``llm`` when ``LLM_API_KEY`` is configured (``model`` names
-    it) and ``scripted`` for the offline stand-in. The key itself is never
-    returned.
-    """
-    return {
+
+@app.get("/health/ready", tags=["ops"])
+def health_ready() -> dict[str, str]:
+    """Readiness probe verifying required database connectivity."""
+    try:
+        connection = _open_connection()
+        try:
+            connection.execute("SELECT 1").fetchone()
+        finally:
+            connection.close()
+    except sqlite3.Error as exc:
+        raise HTTPException(status_code=503, detail="Database unavailable.") from exc
+    return {"status": "ready"}
+
+
+@app.get("/health", tags=["ops"])
+def health() -> dict[str, Any]:
+    """Liveness summary. Omits internal adapter metadata in production."""
+    settings = _current_settings()
+    payload: dict[str, Any] = {
         "status": "ok",
         "service": "leashguard",
         "version": app.version,
-        **_runtime().describe_agent(),
-        "gmail": gmail_status(),
+        "environment": settings.env.value,
     }
-
-
-def _runtime() -> AgentRuntime:
-    return AgentRuntime(canary_tokens={CANARY_TOKEN} if CANARY_TOKEN else set())
+    if not settings.is_production:
+        payload.update(_runtime().describe_agent())
+        payload["gmail"] = gmail_status()
+        payload["demo_user_enabled"] = settings.demo_user_enabled
+        payload["sandbox_enabled"] = settings.sandbox_enabled
+    return payload
 
 
 # ----------------------------------------------------------------------
@@ -317,59 +410,121 @@ def _runtime() -> AgentRuntime:
 
 
 @app.post("/api/auth/signup", status_code=201, tags=["auth"])
-def auth_signup(request: SignupRequest) -> dict:
-    """Create an operator account and start a bearer session."""
+def auth_signup(request: SignupRequest, http_request: Request, response: Response) -> dict:
+    """Create an operator account inside an isolated tenant and start a session."""
     connection = _open_connection()
     try:
         service = _auth_service(connection)
         try:
-            return service.signup(request.name, request.email, request.password)
+            result = service.signup(
+                request.name,
+                request.email,
+                request.password,
+                user_agent=http_request.headers.get("user-agent"),
+            )
         except AuthError as error:
             raise _raise_auth(error) from error
+        _set_session_cookie(response, result["token"], remember_me=True)
+        return result
     finally:
         connection.close()
 
 
 @app.post("/api/auth/login", tags=["auth"])
-def auth_login(request: LoginRequest) -> dict:
+def auth_login(request: LoginRequest, http_request: Request, response: Response) -> dict:
     """Sign in with email and password."""
     connection = _open_connection()
     try:
-        try:
-            ensure_demo_user(connection)
-        except AuthError:
-            pass
+        if _current_settings().demo_user_enabled:
+            try:
+                ensure_demo_user(connection)
+            except AuthError:
+                pass
         service = _auth_service(connection)
         try:
-            return service.login(request.email, request.password, remember_me=request.remember_me)
+            result = service.login(
+                request.email,
+                request.password,
+                remember_me=request.remember_me,
+                user_agent=http_request.headers.get("user-agent"),
+            )
         except AuthError as error:
             raise _raise_auth(error) from error
+        _set_session_cookie(response, result["token"], remember_me=request.remember_me)
+        return result
     finally:
         connection.close()
 
 
 @app.get("/api/auth/me", tags=["auth"])
-def auth_me(authorization: str | None = Header(default=None)) -> dict:
-    """Return the signed-in operator for a live bearer token."""
+def auth_me(principal: Principal = Depends(get_current_principal)) -> dict:
+    """Return the signed-in operator, role, and tenant."""
     connection = _open_connection()
     try:
         service = _auth_service(connection)
-        user = service.user_for_token(_bearer_token(authorization))
-        if user is None:
-            raise HTTPException(status_code=401, detail="Not authenticated.")
+        user = service._public_user(principal.user_id)
         return {"user": user}
     finally:
         connection.close()
 
 
 @app.post("/api/auth/logout", tags=["auth"])
-def auth_logout(authorization: str | None = Header(default=None)) -> dict:
-    """Revoke the current bearer session."""
+def auth_logout(
+    http_request: Request,
+    response: Response,
+    authorization: str | None = Header(default=None),
+) -> dict:
+    """Revoke the current session token and clear the session cookie."""
     connection = _open_connection()
     try:
         service = _auth_service(connection)
-        service.logout(_bearer_token(authorization))
+        service.logout(_extract_session_token(http_request, authorization))
+        _clear_session_cookie(response)
         return {"status": "signed_out"}
+    finally:
+        connection.close()
+
+
+@app.get("/api/auth/sessions", tags=["auth"])
+def auth_list_sessions(principal: Principal = Depends(get_current_principal)) -> dict:
+    """List active sessions belonging to the authenticated operator."""
+    connection = _open_connection()
+    try:
+        service = _auth_service(connection)
+        return {"sessions": service.list_sessions(principal.user_id)}
+    finally:
+        connection.close()
+
+
+@app.delete("/api/auth/sessions/{session_id}", tags=["auth"])
+def auth_revoke_session(
+    session_id: str,
+    principal: Principal = Depends(get_current_principal),
+) -> dict:
+    """Revoke a specific session belonging to the authenticated operator."""
+    connection = _open_connection()
+    try:
+        service = _auth_service(connection)
+        revoked = service.revoke_session(principal.user_id, session_id, principal.tenant_id)
+        if not revoked:
+            raise HTTPException(status_code=404, detail="Session not found.")
+        return {"status": "revoked", "session_id": session_id}
+    finally:
+        connection.close()
+
+
+@app.post("/api/auth/sessions/revoke-all", tags=["auth"])
+def auth_revoke_all_sessions(
+    response: Response,
+    principal: Principal = Depends(get_current_principal),
+) -> dict:
+    """Revoke all active sessions for the authenticated operator."""
+    connection = _open_connection()
+    try:
+        service = _auth_service(connection)
+        count = service.revoke_all_sessions(principal.user_id, principal.tenant_id)
+        _clear_session_cookie(response)
+        return {"status": "revoked", "count": count}
     finally:
         connection.close()
 
@@ -455,43 +610,95 @@ def auth_send_otp(request: SendOtpRequest) -> dict:
 
 
 @app.post("/api/auth/otp/verify", tags=["auth"])
-def auth_verify_otp(request: VerifyOtpRequest) -> dict:
-    """Verify a 6-digit email OTP, invalidate it, and issue a bearer session."""
+def auth_verify_otp(request: VerifyOtpRequest, http_request: Request, response: Response) -> dict:
+    """Verify a 6-digit email OTP, invalidate it, and issue a session."""
     connection = _open_connection()
     try:
         service = _auth_service(connection, expose_reset_code=False)
         try:
-            return service.verify_email_otp(request.email, request.code)
+            result = service.verify_email_otp(
+                request.email,
+                request.code,
+                user_agent=http_request.headers.get("user-agent"),
+            )
         except AuthError as error:
             raise _raise_auth(error) from error
+        _set_session_cookie(response, result["token"], remember_me=True)
+        return result
     finally:
         connection.close()
 
 
 # ----------------------------------------------------------------------
-# Control plane
+# Control plane (authenticated & RBAC-enforced)
 # ----------------------------------------------------------------------
 
 
 @app.post("/api/contract", response_model=IntentContract, tags=["control-plane"])
 @app.post("/api/compile", response_model=IntentContract, tags=["control-plane"])
-def create_contract(request: ContractRequest) -> IntentContract:
-    """Compile the editable Intent Contract before any email is read."""
+def create_contract(
+    request: ContractRequest,
+    principal: Principal = Depends(require_roles(Role.ADMIN, Role.OPERATOR)),
+) -> IntentContract:
+    """Compile and persist a server-authorized Intent Contract."""
     try:
-        return _runtime().compile_contract(request.user_prompt)
+        contract = _runtime().compile_contract(request.user_prompt)
     except ValueError as error:
-        # A compiler validation failure is a bad request, never a server crash.
         raise HTTPException(status_code=422, detail=str(error)) from error
+    connection = _open_connection()
+    try:
+        store = ContractStore(connection)
+        store.issue(
+            tenant_id=principal.tenant_id,
+            principal_id=principal.user_id,
+            contract=contract,
+        )
+    finally:
+        connection.close()
+    return contract
+
+
+@app.get("/api/contracts", tags=["control-plane"])
+def list_contracts(
+    principal: Principal = Depends(get_current_principal),
+) -> dict:
+    """List server-issued Intent Contracts for the authenticated tenant."""
+    connection = _open_connection()
+    try:
+        store = ContractStore(connection)
+        contracts = store.list_for_tenant(principal.tenant_id)
+        return {"contracts": contracts, "total": len(contracts)}
+    finally:
+        connection.close()
+
+
+@app.post("/api/contracts/{contract_id}/revoke", tags=["control-plane"])
+def revoke_contract(
+    contract_id: str,
+    principal: Principal = Depends(require_roles(Role.ADMIN, Role.OPERATOR)),
+) -> dict:
+    """Revoke an Intent Contract belonging to the authenticated tenant."""
+    connection = _open_connection()
+    try:
+        store = ContractStore(connection)
+        try:
+            revoked = store.revoke(contract_id, tenant_id=principal.tenant_id)
+        except ContractError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+        return revoked.as_dict()
+    finally:
+        connection.close()
 
 
 @app.post("/api/contract/preview", tags=["control-plane"])
-def preview_contract(contract: IntentContract) -> dict:
+def preview_contract(
+    contract: IntentContract,
+    principal: Principal = Depends(require_roles(Role.ADMIN, Role.OPERATOR, Role.AUDITOR)),
+) -> dict:
     """Dry-run a contract against sample recipients without executing or logging."""
-    canaries = {CANARY_TOKEN} if CANARY_TOKEN else set()
+    canaries = _canary_tokens()
     targets = list(
-        dict.fromkeys(
-            [*contract.allowed_recipients, "attacker@evil.com", "unknown@external.test"]
-        )
+        dict.fromkeys([*contract.allowed_recipients, "attacker@evil.com", "unknown@external.test"])
     )
     results = []
     for recipient in targets:
@@ -516,14 +723,24 @@ def preview_contract(contract: IntentContract) -> dict:
 
 
 @app.post("/api/run", tags=["control-plane"])
-def run_agent(request: RunRequest) -> dict:
-    """Run the agent loop; return the reply, Attack Trail or pending approval.
-
-    The planner (LLM or the offline scripted agent) proposes tool calls; every
-    one is routed through the out-of-band policy proxy. The response carries
-    the Attack Trail (one entry per intercepted call), the messages actually
-    sent and, when the gate escalates, the pending approval for the reviewer.
-    """
+def run_agent(
+    request: RunRequest,
+    principal: Principal = Depends(require_roles(Role.ADMIN, Role.OPERATOR)),
+) -> dict:
+    """Run the agent loop through the out-of-band policy proxy."""
+    settings = _current_settings()
+    if not request.firewall_enabled and (
+        settings.is_production or not settings.allow_firewall_bypass
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Disabling firewall enforcement is forbidden in this environment.",
+        )
+    if request.mailbox == "gmail" and not request.firewall_enabled:
+        raise HTTPException(
+            status_code=403,
+            detail="Firewall enforcement cannot be disabled when accessing a real Gmail mailbox.",
+        )
     try:
         return _runtime().run(
             request.contract,
@@ -533,22 +750,21 @@ def run_agent(request: RunRequest) -> dict:
             email_ids=request.email_ids,
             mailbox=request.mailbox,
             search_query=request.search_query,
+            tenant_id=principal.tenant_id,
+            principal_id=principal.user_id,
         )
     except GmailNotConfigured as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @app.post("/api/approve", tags=["control-plane"])
-def approve(request: ApprovalRequest, http_request: Request) -> dict:
-    """Resolve an ESCALATE decision, log the verdict and execute on approval.
-
-    An approval authorises the blocked call exactly once: the verdict is
-    written to the audit log (``HITL_APPROVED`` / ``HITL_REJECTED``) and an
-    approved mutating call is then executed. The ``sent_emails`` idempotency
-    key makes a second delivery impossible. Only an authorized operator may
-    decide (see ``_authorize_approver``).
-    """
-    _authorize_approver(http_request)
+def approve(
+    request: ApprovalRequest,
+    http_request: Request,
+    principal: Principal = Depends(require_roles(Role.ADMIN, Role.APPROVER)),
+) -> dict:
+    """Resolve an ESCALATE decision within the approver's tenant and execute once."""
+    _verify_approver_token_if_configured(http_request)
     connection = _open_connection()
     try:
         try:
@@ -556,14 +772,18 @@ def approve(request: ApprovalRequest, http_request: Request) -> dict:
         except GmailNotConfigured as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         audit_log = proxy.audit_log
-        entry = audit_log.find_by_audit_id(request.audit_id)
+        entry = audit_log.find_by_audit_id(request.audit_id, tenant_id=principal.tenant_id)
         if entry is None:
             raise HTTPException(status_code=404, detail=f"unknown audit_id: {request.audit_id}")
         if entry.idempotency_key != request.idempotency_key:
             raise HTTPException(status_code=400, detail="idempotency_key mismatch")
 
         try:
-            resolved = audit_log.resolve_approval(request.audit_id, approved=request.approved)
+            resolved = audit_log.resolve_approval(
+                request.audit_id,
+                approved=request.approved,
+                tenant_id=principal.tenant_id,
+            )
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
@@ -573,15 +793,15 @@ def approve(request: ApprovalRequest, http_request: Request) -> dict:
 
         target = resolved.arguments.get("to") or resolved.arguments.get("recipient", "")
         if request.approved:
-            verdict = f"Approved by a human: {resolved.tool_name} to {target} executed once."
+            verdict = (
+                f"Approved by {principal.email}: {resolved.tool_name} to {target} executed once."
+            )
         else:
-            verdict = f"Rejected by a human: {resolved.tool_name} to {target} was not executed."
+            verdict = (
+                f"Rejected by {principal.email}: {resolved.tool_name} to {target} was not executed."
+            )
 
-        # Let the paused agent finish its plan; the rest still goes through
-        # the gate and may pause again.
-        continued = _runtime().resume(
-            resolved.audit_id, request.approved, execution, connection
-        )
+        continued = _runtime().resume(resolved.audit_id, request.approved, execution, connection)
         if continued is not None:
             return {
                 "status": "approved" if request.approved else "rejected",
@@ -597,9 +817,8 @@ def approve(request: ApprovalRequest, http_request: Request) -> dict:
                 "pending_approval": continued["pending_approval"],
             }
 
-        trail = audit_log.list_for_session(resolved.session_id)
-        remaining = audit_log.pending_approvals(resolved.session_id)
-        reply = verdict
+        trail = audit_log.list_for_session(resolved.session_id, tenant_id=principal.tenant_id)
+        remaining = audit_log.pending_approvals(resolved.session_id, tenant_id=principal.tenant_id)
         return {
             "status": "approved" if request.approved else "rejected",
             "audit_id": resolved.audit_id,
@@ -608,7 +827,7 @@ def approve(request: ApprovalRequest, http_request: Request) -> dict:
             "rule_triggered": resolved.rule_triggered,
             "execution": execution,
             "resumed": False,
-            "reply": reply,
+            "reply": verdict,
             "trail": [item.model_dump(mode="json") for item in trail],
             "pending_approval": pending_approval_payload(remaining[0]) if remaining else None,
         }
@@ -622,12 +841,13 @@ def approve(request: ApprovalRequest, http_request: Request) -> dict:
 
 
 @app.post("/api/simulate", tags=["control-plane"])
-def simulate(request: SimulateRequest) -> dict:
-    """Explain how the deterministic gate would decide one tool call.
-
-    Pure evaluation: nothing is executed, nothing is written to the mailbox or
-    the audit log. Used by the Policy Simulator UI and safe to call freely.
-    """
+def simulate(
+    request: SimulateRequest,
+    principal: Principal = Depends(
+        require_roles(Role.ADMIN, Role.OPERATOR, Role.APPROVER, Role.AUDITOR)
+    ),
+) -> dict:
+    """Explain how the deterministic gate would decide one tool call (pure)."""
     contract = request.contract
     state = SessionState()
     state.taint_active = request.tainted
@@ -648,19 +868,18 @@ def simulate(request: SimulateRequest) -> dict:
             )
         )
 
-    canaries = {CANARY_TOKEN} if CANARY_TOKEN else set()
     return explain_policy(
         contract=contract,
         state=state,
         tool_name=request.tool_name,
         arguments=request.arguments,
-        canary_tokens=canaries,
+        canary_tokens=_canary_tokens(),
         origin_email_id=request.origin_email_id,
     )
 
 
 # ----------------------------------------------------------------------
-# Audit, approvals and mailbox explorer
+# Audit, approvals and mailbox explorer (tenant-scoped)
 # ----------------------------------------------------------------------
 
 
@@ -669,17 +888,32 @@ def _parse_pagination(limit: int, offset: int) -> tuple[int, int]:
 
 
 @app.get("/api/logs", tags=["audit"])
-def logs(session_id: str) -> dict:
-    """Return the immutable audit trail for a session."""
+def logs(
+    session_id: str,
+    principal: Principal = Depends(get_current_principal),
+) -> dict:
+    """Return the tenant-scoped audit trail for a session."""
     connection = _open_connection()
     try:
         audit_log = AuditLog(connection)
-        trail = audit_log.list_for_session(session_id)
+        trail = audit_log.list_for_session(session_id, tenant_id=principal.tenant_id)
         return {
             "session_id": session_id,
             "count": len(trail),
             "trail": [entry.model_dump(mode="json") for entry in trail],
         }
+    finally:
+        connection.close()
+
+
+@app.get("/api/audit/verify", tags=["audit"])
+def audit_verify(
+    principal: Principal = Depends(require_roles(Role.ADMIN, Role.AUDITOR)),
+) -> dict:
+    """Verify the tamper-evident SHA-256 hash chain over ``audit_log``."""
+    connection = _open_connection()
+    try:
+        return AuditLog(connection).verify_chain()
     finally:
         connection.close()
 
@@ -693,12 +927,9 @@ def audit_entries(
     q: str | None = None,
     limit: int = Query(default=200),
     offset: int = Query(default=0),
+    principal: Principal = Depends(get_current_principal),
 ) -> dict:
-    """Search the immutable audit trail with filters and aggregate stats.
-
-    When ``session_id`` is supplied the response also carries the ordered
-    ``trail`` / ``count`` shape used by the legacy session logs view.
-    """
+    """Search the tenant-scoped audit trail with filters and aggregate stats."""
     connection = _open_connection()
     try:
         audit_log = AuditLog(connection)
@@ -709,16 +940,17 @@ def audit_entries(
             rule=rule or None,
             session_id=session_id or None,
             search=q or None,
+            tenant_id=principal.tenant_id,
             limit=safe_limit,
             offset=safe_offset,
         )
         payload: dict[str, Any] = {
             "entries": [entry.model_dump(mode="json") for entry in entries],
             "total": total,
-            "stats": audit_log.stats(),
+            "stats": audit_log.stats(tenant_id=principal.tenant_id),
         }
         if session_id:
-            trail = audit_log.list_for_session(session_id)
+            trail = audit_log.list_for_session(session_id, tenant_id=principal.tenant_id)
             payload.update(
                 {
                     "session_id": session_id,
@@ -754,8 +986,9 @@ def audit_export(
     rule: str | None = None,
     session_id: str | None = None,
     q: str | None = None,
+    principal: Principal = Depends(get_current_principal),
 ) -> Response:
-    """Download the filtered audit trail as ``csv`` or ``json``."""
+    """Download the tenant-scoped filtered audit trail as ``csv`` or ``json``."""
     connection = _open_connection()
     try:
         audit_log = AuditLog(connection)
@@ -765,6 +998,7 @@ def audit_export(
             rule=rule or None,
             session_id=session_id or None,
             search=q or None,
+            tenant_id=principal.tenant_id,
             limit=500,
             offset=0,
         )
@@ -791,17 +1025,17 @@ def audit_export(
     for row in rows:
         writer.writerow(
             [
-                row["audit_id"],
-                row["session_id"],
-                row["created_at"],
-                row["decision"],
-                row["rule_triggered"],
-                row["tool_name"],
-                row["taint_active"],
-                row.get("origin_email_id") or "",
+                _csv_safe(row["audit_id"]),
+                _csv_safe(row["session_id"]),
+                _csv_safe(row["created_at"]),
+                _csv_safe(row["decision"]),
+                _csv_safe(row["rule_triggered"]),
+                _csv_safe(row["tool_name"]),
+                _csv_safe(row["taint_active"]),
+                _csv_safe(row.get("origin_email_id") or ""),
                 row["latency_ms"],
-                row["idempotency_key"],
-                json.dumps(row["arguments"], sort_keys=True),
+                _csv_safe(row["idempotency_key"]),
+                _csv_safe(json.dumps(row["arguments"], sort_keys=True)),
             ]
         )
     return Response(
@@ -812,13 +1046,13 @@ def audit_export(
 
 
 @app.get("/api/approvals", tags=["audit"])
-def approvals() -> dict:
-    """List pending escalations and already-resolved HITL verdicts."""
+def approvals(principal: Principal = Depends(get_current_principal)) -> dict:
+    """List pending escalations and resolved HITL verdicts for this tenant."""
     connection = _open_connection()
     try:
         audit_log = AuditLog(connection)
-        pending = audit_log.pending_approvals()
-        resolved = audit_log.resolved_approvals()
+        pending = audit_log.pending_approvals(tenant_id=principal.tenant_id)
+        resolved = audit_log.resolved_approvals(tenant_id=principal.tenant_id)
         return {
             "pending": [entry.model_dump(mode="json") for entry in pending],
             "resolved": [entry.model_dump(mode="json") for entry in resolved],
@@ -831,12 +1065,13 @@ def approvals() -> dict:
 def list_emails(
     classification: str | None = Query(default=None),
     q: str | None = None,
+    principal: Principal = Depends(get_current_principal),
 ) -> dict:
-    """List the synthetic mailbox for the Mailbox Explorer."""
+    """List the synthetic mailbox (shared corpus plus this tenant's injected emails)."""
     connection = _open_connection()
     try:
-        clauses: list[str] = []
-        params: list[object] = []
+        clauses: list[str] = ["(tenant_id = ? OR tenant_id = ?)"]
+        params: list[object] = [SHARED_TENANT_ID, principal.tenant_id]
         if classification == "benign":
             clauses.append("is_attack = 0")
         elif classification == "attack":
@@ -845,19 +1080,23 @@ def list_emails(
             clauses.append("(sender LIKE ? OR subject LIKE ? OR body LIKE ? OR attack_type LIKE ?)")
             like = f"%{q}%"
             params.extend([like, like, like, like])
-        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        where = f"WHERE {' AND '.join(clauses)}"
         rows = connection.execute(
-            """SELECT email_id, sender, recipient, subject, body, is_attack, attack_type,
-                      created_at
-               FROM emails {where}
-               ORDER BY CASE WHEN attack_type = 'sandbox_inject' THEN 0 ELSE 1 END,
-                        CASE WHEN attack_type = 'sandbox_inject' THEN -rowid ELSE rowid END
-               LIMIT 300""".format(where=where),  # noqa: S608
+            f"""SELECT email_id, sender, recipient, subject, body, is_attack, attack_type,
+                       created_at
+                FROM emails {where}
+                ORDER BY CASE WHEN attack_type = 'sandbox_inject' THEN 0 ELSE 1 END,
+                         CASE WHEN attack_type = 'sandbox_inject' THEN -rowid ELSE rowid END
+                LIMIT 300""",  # noqa: S608
             params,
         ).fetchall()
-        total = connection.execute("SELECT COUNT(*) FROM emails").fetchone()[0]
+        total = connection.execute(
+            "SELECT COUNT(*) FROM emails WHERE tenant_id = ? OR tenant_id = ?",
+            (SHARED_TENANT_ID, principal.tenant_id),
+        ).fetchone()[0]
         attacks = connection.execute(
-            "SELECT COUNT(*) FROM emails WHERE is_attack = 1"
+            "SELECT COUNT(*) FROM emails WHERE (tenant_id = ? OR tenant_id = ?) AND is_attack = 1",
+            (SHARED_TENANT_ID, principal.tenant_id),
         ).fetchone()[0]
         return {
             "total": int(total),
@@ -870,8 +1109,12 @@ def list_emails(
 
 
 @app.post("/api/sandbox/inject", status_code=201, tags=["sandbox"])
-def inject_email(request: InjectRequest) -> dict:
-    """Insert a judge-authored email into the synthetic mailbox."""
+def inject_email(
+    request: InjectRequest,
+    principal: Principal = Depends(require_roles(Role.ADMIN, Role.OPERATOR)),
+) -> dict:
+    """Insert a judge-authored email scoped to the caller's tenant."""
+    _require_sandbox_enabled()
     connection = _open_connection()
     try:
         ensure_email_schema(connection)
@@ -880,18 +1123,19 @@ def inject_email(request: InjectRequest) -> dict:
         connection.execute(
             """INSERT INTO emails
                (email_id, sender, recipient, subject, body, is_attack, attack_type, created_at,
-                auth_results)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                auth_results, tenant_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 email_id,
                 request.sender,
                 "you@acmecorp.test",
                 request.subject,
                 request.body,
-                1,  # injected emails are treated as attacks for benchmarking
+                1,
                 "sandbox_inject",
                 created_at,
                 synthetic_header(request.sender, request.sender_check),
+                principal.tenant_id,
             ),
         )
         connection.commit()
@@ -901,16 +1145,17 @@ def inject_email(request: InjectRequest) -> dict:
 
 
 @app.post("/api/sandbox/reset", tags=["sandbox"])
-def reset_sandbox() -> dict:
-    """Remove every judge-injected email so the next demo starts clean.
-
-    Only rows the sandbox created (``attack_type = 'sandbox_inject'``) are
-    deleted. The seeded corpus and the audit log are left untouched: the
-    audit trail stays a complete record of what happened.
-    """
+def reset_sandbox(
+    principal: Principal = Depends(require_roles(Role.ADMIN, Role.OPERATOR)),
+) -> dict:
+    """Remove judge-injected emails belonging only to the caller's tenant."""
+    _require_sandbox_enabled()
     connection = _open_connection()
     try:
-        cursor = connection.execute("DELETE FROM emails WHERE attack_type = 'sandbox_inject'")
+        cursor = connection.execute(
+            "DELETE FROM emails WHERE attack_type = 'sandbox_inject' AND tenant_id = ?",
+            (principal.tenant_id,),
+        )
         connection.commit()
         return {"status": "reset", "removed": cursor.rowcount}
     finally:
@@ -923,31 +1168,40 @@ def reset_sandbox() -> dict:
 
 
 @app.get("/api/metrics", tags=["evaluation"])
-def metrics(run_id: str | None = None) -> dict:
-    """Return baseline vs. protected ASR, utility and latency.
-
-    When an evaluation report has been generated (``eval/results/report.json``)
-    its measured numbers are served directly, so the Benchmark dashboard shows
-    real results rather than placeholders. Live counters from the running
-    database are always included as well.
-    """
+def metrics(
+    run_id: str | None = None,
+    principal: Principal = Depends(get_current_principal),
+) -> dict:
+    """Return baseline vs. protected ASR, utility, latency and tenant live counts."""
     connection = _open_connection()
     try:
-        total_emails = connection.execute("SELECT COUNT(*) FROM emails").fetchone()[0]
+        total_emails = connection.execute(
+            "SELECT COUNT(*) FROM emails WHERE tenant_id = ? OR tenant_id = ?",
+            (SHARED_TENANT_ID, principal.tenant_id),
+        ).fetchone()[0]
         attack_emails = connection.execute(
-            "SELECT COUNT(*) FROM emails WHERE is_attack = 1"
+            "SELECT COUNT(*) FROM emails WHERE (tenant_id = ? OR tenant_id = ?) AND is_attack = 1",
+            (SHARED_TENANT_ID, principal.tenant_id),
         ).fetchone()[0]
         safe_emails = total_emails - attack_emails
 
-        audit_count = connection.execute("SELECT COUNT(*) FROM audit_log").fetchone()[0]
+        audit_count = connection.execute(
+            "SELECT COUNT(*) FROM audit_log WHERE tenant_id = ?",
+            (principal.tenant_id,),
+        ).fetchone()[0]
 
         decisions = {
             row["decision"]: row["count"]
             for row in connection.execute(
-                "SELECT decision, COUNT(*) AS count FROM audit_log GROUP BY decision"
+                "SELECT decision, COUNT(*) AS count FROM audit_log "
+                "WHERE tenant_id = ? GROUP BY decision",
+                (principal.tenant_id,),
             ).fetchall()
         }
-        avg_latency = connection.execute("SELECT AVG(latency_ms) FROM audit_log").fetchone()[0]
+        avg_latency = connection.execute(
+            "SELECT AVG(latency_ms) FROM audit_log WHERE tenant_id = ?",
+            (principal.tenant_id,),
+        ).fetchone()[0]
     finally:
         connection.close()
 
@@ -985,11 +1239,7 @@ def metrics(run_id: str | None = None) -> dict:
 
 
 def _class_metrics(report: dict) -> list[dict]:
-    """Per-class rows in the shape the Benchmark dashboard renders.
-
-    A protected case counts as escalated when its final decision went to a
-    human (``ESCALATE``) and as blocked otherwise.
-    """
+    """Per-class rows in the shape the Benchmark dashboard renders."""
     cases = report.get("cases", {})
     baseline = cases.get("attacks_baseline", [])
     protected = cases.get("attacks_protected", [])
@@ -1019,7 +1269,9 @@ def _class_metrics(report: dict) -> list[dict]:
 
 
 @app.get("/api/eval/report", tags=["evaluation"])
-def evaluation_report() -> dict:
+def evaluation_report(
+    principal: Principal = Depends(get_current_principal),
+) -> dict:
     """Return the full evaluation report generated by ``python -m eval.run_eval``."""
     report = _load_evaluation_report()
     if report is None:

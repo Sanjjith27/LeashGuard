@@ -114,6 +114,9 @@ class DataPassport(BaseModel):
     source_type: SourceType
     origin_id: str
     created_at: str = Field(default_factory=utcnow)
+    sensitivity: str = "INTERNAL"
+    tenant_id: str | None = None
+    transformations: list[str] = Field(default_factory=list)
 
     @property
     def is_trusted(self) -> bool:
@@ -136,6 +139,12 @@ class ToolCallAudit(BaseModel):
     origin_email_id: str | None = None
     latency_ms: float = Field(default=0.0, ge=0.0)
     created_at: str = Field(default_factory=utcnow)
+    tenant_id: str = "tenant_default"
+    principal_id: str | None = None
+    policy_version: str = "v1"
+    policy_id: str = "lg-default"
+    reason_code: str = "UNSPECIFIED"
+    risk_level: str = "LOW"
 
 
 class PendingApproval(BaseModel):

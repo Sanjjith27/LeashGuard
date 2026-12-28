@@ -27,12 +27,18 @@ interface LoginViewProps {
   onLogin: (user: AuthUser) => void;
   onNavigate: (to: string) => void;
   notice?: string | null;
+  demoEnabled?: boolean;
 }
 
 const DEMO_EMAIL = 'operator@leashguard.dev';
 const DEMO_PASSWORD = 'LeashGuard#2026';
 
-export default function LoginView({ onLogin, onNavigate, notice }: LoginViewProps) {
+export default function LoginView({
+  onLogin,
+  onNavigate,
+  notice,
+  demoEnabled = true,
+}: LoginViewProps) {
   const [authMethod, setAuthMethod] = useState<'password' | 'otp'>('password');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -279,19 +285,22 @@ export default function LoginView({ onLogin, onNavigate, notice }: LoginViewProp
               </button>
             </form>
 
-            <button
-              type="button"
-              onClick={fillDemo}
-              className="flex w-full items-center justify-between gap-3 rounded-xl border border-dashed border-line-strong bg-canvas-alt/60 px-3.5 py-2.5 text-left transition-colors hover:border-pine-300 hover:bg-pine-50"
-            >
-              <span className="flex items-center gap-2 text-xs text-ink-soft">
-                <KeyRound className="h-3.5 w-3.5 text-clay-500" />
-                <span>
-                  Demo operator <span className="font-mono text-[11px] text-ink-muted">operator@leashguard.dev</span>
+            {demoEnabled && (
+              <button
+                type="button"
+                onClick={fillDemo}
+                className="flex w-full items-center justify-between gap-3 rounded-xl border border-dashed border-line-strong bg-canvas-alt/60 px-3.5 py-2.5 text-left transition-colors hover:border-pine-300 hover:bg-pine-50"
+              >
+                <span className="flex items-center gap-2 text-xs text-ink-soft">
+                  <KeyRound className="h-3.5 w-3.5 text-clay-500" />
+                  <span>
+                    Demo operator{' '}
+                    <span className="font-mono text-[11px] text-ink-muted">operator@leashguard.dev</span>
+                  </span>
                 </span>
-              </span>
-              <span className="text-[11px] font-semibold text-pine-700">Fill credentials</span>
-            </button>
+                <span className="text-[11px] font-semibold text-pine-700">Fill credentials</span>
+              </button>
+            )}
           </>
         ) : otpStep === 'email' ? (
           <form onSubmit={(e) => void handleSendOtp(e)} noValidate className="space-y-4">

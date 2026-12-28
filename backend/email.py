@@ -242,14 +242,7 @@ class SmtpEmailSender:
         message.set_content(text_body)
         message.add_alternative(html_body, subtype="html")
 
-        logger.warning(
-            "[SMTP] Sending OTP email | smtp_auth_user=%s | sender=%s | "
-            "mime_to=%s | envelope_to=%s",
-            self.username,
-            self.sender_email,
-            message["To"],
-            [clean_recipient],
-        )
+        logger.info("[SMTP] Delivering OTP email via host=%s port=%s", self.host, self.port)
 
         try:
             if self.use_ssl:
