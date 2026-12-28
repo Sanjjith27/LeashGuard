@@ -13,4 +13,4 @@ Tracking every milestone from Phase Zero audit through production hardening, wit
 | M6 | Secure connectors, tamper-evident audit log & observability | `feat/m6-audit-chain-connectors` | Completed | 22/22 audit+chain+Gmail tests pass; ruff clean |
 | M7 | Frontend production upgrade | `feat/m7-frontend-hardening` | Completed | 28/28 vitest pass, tsc pass, vite build pass |
 | M8 | Adversarial evaluation framework & research report | `feat/m8-eval-framework` | Completed | 9/9 eval tests, 6/6 holdout blocked, 9/9 eval gate checks pass |
-| M9 | Docker, CI/CD hardening & complete documentation | Pending | Not started | — |
+| M9 | Docker, CI/CD hardening & complete documentation | `feat/m9-docker-ci-docs` | Completed | Static review + full docs; Docker build runs in CI (no local Docker CLI) |

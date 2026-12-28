@@ -1,0 +1,23 @@
+# Production Readiness Checklist
+
+- [x] Typed config with fail-closed production startup validation (`backend/config.py`)
+- [x] Duplicate unguarded `backend/auth_otp.py` retired and unmounted
+- [x] All protected `/api/*` endpoints require authentication, RBAC, and tenant scoping
+- [x] Client-controlled `firewall_enabled=False` forbidden in production (API + `ToolProxy`)
+- [x] Sandbox endpoints disabled in production
+- [x] `bcrypt`/`argon2id` password hashing, lockout, session revocation, HttpOnly cookie option
+- [x] Centralized `ToolGateway`, SSRF URL guard, and secret redaction
+- [x] HMAC-signed server-side contracts with expiration, revocation, and atomic quotas
+- [x] Exact-action hash-bound atomic HITL approvals
+- [x] Versioned SQLite migrations, online backup/restore verified, PostgreSQL DDL ready
+- [x] Structured policy metadata + Unicode/URL/double-base64 obfuscation defenses
+- [x] Hash-chained tamper-evident `audit_log` with `verify_chain()` API + CLI + CSV formula safety
+- [x] Frontend `401` handler, authenticated Blob exports, role badge, backend-gated demo creds
+- [x] Production Dockerfiles, hardened Compose, upgraded CI workflow
+- [ ] **External/Deployment verification required before public launch:**
+  - [ ] Execute `docker build` for `backend/Dockerfile.prod` and `frontend/Dockerfile.prod` in CI or Docker host
+  - [ ] Run `backend/migrations_pg/001_postgres_schema.sql` against a live PostgreSQL 16 instance and verify restore via `pg_restore`
+  - [ ] Wire SQLAlchemy/psycopg connection pooling for runtime PostgreSQL queries (currently runtime uses SQLite adapter)
+  - [ ] Replace in-memory `SlidingWindowRateLimiter` with Redis/edge proxy rate limiting for multi-worker deployments
+  - [ ] Configure TLS termination, external secret manager, and external immutable log shipping
+  - [ ] Optionally run `python -m eval.run_eval --planner llm` with a real API key

@@ -1,0 +1,10 @@
+# Known Limitations
+
+1. **PostgreSQL runtime adapter**: `backend/migrations_pg/001_postgres_schema.sql` is ready for PostgreSQL 16, but the Python runtime currently opens SQLite connections directly (`sqlite3`). A PostgreSQL runtime repository layer (e.g., SQLAlchemy 2.x + `psycopg`) is required before running multi-node production workloads against PostgreSQL.
+2. **Docker CLI unavailable locally**: `backend/Dockerfile.prod`, `frontend/Dockerfile.prod`, and `docker-compose.prod.yml` were authored and reviewed statically, not built locally, because Docker is not installed on this Windows machine. Verify via GitHub Actions CI (`docker` job).
+3. **In-memory rate limiting & paused runs**: `SlidingWindowRateLimiter` and `_PAUSED_RUNS` live in process memory; multi-worker deployments should place rate limiting at the reverse proxy/Redis and persist paused agent state if cross-worker resume is needed.
+4. **Semantic secret paraphrasing**: Deterministic DLP catches exact, normalized, Unicode/zero-width, URL-encoded, hex, ROT13, base64, and double-base64 variants, not arbitrary semantic paraphrasing by an LLM.
+5. **Hash-chain threat model**: Audit hash chaining detects partial modification/deletion/reordering, but an attacker with full DB write access can recompute the entire chain unless tip hashes or logs are shipped to external append-only storage.
+6. **Same-process agent execution**: In single-process dev mode, the agent runtime runs in the same Python process as the FastAPI gateway. For high-assurance production isolation, run untrusted agent loops in a separate container/process with restricted egress and no DB/OAuth credentials.
+7. **Evaluation planner**: Default benchmarks use the deterministic offline `ScriptedPlanner`. Real LLM robustness requires setting `LLM_API_KEY` and running `python -m eval.run_eval --planner llm`.
+8. **Frontend `act(...)` warning**: One non-blocking React `act(...)` warning remains in `GmailPanel` inside `frontend/src/components/__tests__/components.test.tsx`.

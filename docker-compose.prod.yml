@@ -1,0 +1,106 @@
+# Hardened production Docker Compose stack for LeashGuard.
+# Requires real secrets supplied via environment / .env.production (never committed).
+# Terminates TLS via an external reverse proxy (e.g., Caddy, Nginx, Cloudflare).
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-leashguard}
+      POSTGRES_USER: ${POSTGRES_USER:-leashguard}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+    volumes:
+      - leashguard-pgdata:/var/lib/postgresql/data
+      - ./backend/migrations_pg/001_postgres_schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
+    # Deliberately NOT exposed on the host network.
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-leashguard} -d ${POSTGRES_DB:-leashguard}"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile.prod
+    environment:
+      LEASHGUARD_ENV: production
+      LEASHGUARD_DEBUG: "0"
+      LEASHGUARD_DEMO_USER: "0"
+      LEASHGUARD_EXPOSE_RESET_CODE: "0"
+      LEASHGUARD_ALLOW_FIREWALL_BYPASS: "0"
+      LEASHGUARD_SANDBOX_ENABLED: "0"
+      LEASHGUARD_REQUIRE_AUTH: "1"
+      LEASHGUARD_COOKIE_SECURE: "1"
+      LEASHGUARD_AUTO_SEED: "0"
+      LEASHGUARD_APP_SECRET: ${LEASHGUARD_APP_SECRET:?LEASHGUARD_APP_SECRET must be set (>=32 chars)}
+      LEASHGUARD_CANARY_TOKEN: ${LEASHGUARD_CANARY_TOKEN:?LEASHGUARD_CANARY_TOKEN must be set}
+      LEASHGUARD_FRONTEND_ORIGIN: ${LEASHGUARD_FRONTEND_ORIGIN:?LEASHGUARD_FRONTEND_ORIGIN must be set}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-leashguard}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-leashguard}
+    volumes:
+      - leashguard-runtime:/app/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - internal
+      - web
+    depends_on:
+      db:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile.prod
+    ports:
+      - "127.0.0.1:8080:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx
+      - /var/run
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - web
+    depends_on:
+      backend:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+    restart: unless-stopped
+
+networks:
+  internal:
+    internal: true
+  web:
+
+volumes:
+  leashguard-pgdata:
+  leashguard-runtime:
