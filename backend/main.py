@@ -894,6 +894,18 @@ def logs(
         connection.close()
 
 
+@app.get("/api/audit/verify", tags=["audit"])
+def audit_verify(
+    principal: Principal = Depends(require_roles(Role.ADMIN, Role.AUDITOR)),
+) -> dict:
+    """Verify the tamper-evident SHA-256 hash chain over ``audit_log``."""
+    connection = _open_connection()
+    try:
+        return AuditLog(connection).verify_chain()
+    finally:
+        connection.close()
+
+
 @app.get("/api/audit", tags=["audit"])
 def audit_entries(
     decision: str | None = None,

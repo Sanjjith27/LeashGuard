@@ -1,17 +1,29 @@
-"""Tenant-scoped SQLite audit log.
+"""Tamper-evident, tenant-scoped SQLite audit log with SHA-256 hash chaining.
 
-Every intercepted tool call produces exactly one row. The audit trail drives the
-Attack Trail visualisation, the HITL approval queue and the benchmark exports.
-Rows are append-only; the only mutation allowed is attaching a human verdict to
-an ``ESCALATE`` row that is still pending.
+Every intercepted tool call produces one row linked to its predecessor via
+``entry_hash = SHA-256(prev_hash || canonical_json(immutable_fields))``.
+Writers use ``BEGIN IMMEDIATE`` to serialize chain sequence numbers safely
+under concurrency.
+
+Threat model note: hash chaining makes *accidental* or *partial* row editing,
+deletion, or reordering detectable via ``verify_chain()``. It does not prevent
+an attacker with full write access to the database from recomputing the entire
+chain unless checkpoints are exported to external immutable storage.
 """
 
 from __future__ import annotations
 
+import argparse
+import hashlib
+import hmac
 import json
 import sqlite3
+import sys
 
+from backend.connectors import redact_secrets
 from backend.schemas import Decision, ToolCallAudit, canonical_json
+
+GENESIS_HASH = "0" * 64
 
 AUDIT_DDL = """
 CREATE TABLE IF NOT EXISTS audit_log (
@@ -27,19 +39,55 @@ CREATE TABLE IF NOT EXISTS audit_log (
     latency_ms       REAL NOT NULL,
     created_at       TEXT NOT NULL,
     tenant_id        TEXT NOT NULL DEFAULT 'tenant_default',
-    principal_id     TEXT
+    principal_id     TEXT,
+    seq              INTEGER,
+    prev_hash        TEXT,
+    entry_hash       TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_audit_session ON audit_log (session_id, created_at);
 """
 
 _SELECT_COLUMNS = (
     "audit_id, session_id, idempotency_key, tool_name, arguments_json, taint_active, "
-    "decision, rule_triggered, origin_email_id, latency_ms, created_at, tenant_id, principal_id"
+    "decision, rule_triggered, origin_email_id, latency_ms, created_at, tenant_id, "
+    "principal_id, seq, prev_hash, entry_hash"
 )
 
 
+def _compute_entry_hash(
+    prev_hash: str,
+    *,
+    seq: int,
+    audit_id: str,
+    session_id: str,
+    tenant_id: str,
+    idempotency_key: str,
+    tool_name: str,
+    arguments_json: str,
+    taint_active: int,
+    origin_email_id: str | None,
+    created_at: str,
+) -> str:
+    """Compute SHA-256 link hash over the immutable core fields of an audit event."""
+    payload = canonical_json(
+        {
+            "seq": seq,
+            "audit_id": audit_id,
+            "session_id": session_id,
+            "tenant_id": tenant_id,
+            "idempotency_key": idempotency_key,
+            "tool_name": tool_name,
+            "arguments_json": arguments_json,
+            "taint_active": int(taint_active),
+            "origin_email_id": origin_email_id,
+            "created_at": created_at,
+        }
+    )
+    return hashlib.sha256(f"{prev_hash}:{payload}".encode("utf-8")).hexdigest()
+
+
 class AuditLog:
-    """Append-only writer and tenant-aware reader for ``audit_log``."""
+    """Append-only writer, hash-chain verifier, and tenant-aware reader for ``audit_log``."""
 
     def __init__(self, connection: sqlite3.Connection) -> None:
         self.connection = connection
@@ -48,45 +96,122 @@ class AuditLog:
         cols = {
             row[1] for row in self.connection.execute("PRAGMA table_info(audit_log)").fetchall()
         }
-        if "tenant_id" not in cols:
-            self.connection.execute(
-                "ALTER TABLE audit_log ADD COLUMN tenant_id TEXT NOT NULL DEFAULT 'tenant_default'"
-            )
-        if "principal_id" not in cols:
-            self.connection.execute("ALTER TABLE audit_log ADD COLUMN principal_id TEXT")
+        for col, definition in (
+            ("tenant_id", "TEXT NOT NULL DEFAULT 'tenant_default'"),
+            ("principal_id", "TEXT"),
+            ("seq", "INTEGER"),
+            ("prev_hash", "TEXT"),
+            ("entry_hash", "TEXT"),
+        ):
+            if col not in cols:
+                self.connection.execute(f"ALTER TABLE audit_log ADD COLUMN {col} {definition}")
         self.connection.commit()
 
     def record(self, entry: ToolCallAudit) -> None:
-        """Persist one audit record.
+        """Persist one redacted, hash-chained audit record atomically."""
+        redacted_args = redact_secrets(entry.arguments)
+        args_json = canonical_json(redacted_args)
 
-        The idempotency key is UNIQUE in the schema, so a duplicate insert is a
-        hard error rather than a silent second row (invariant I4).
-        """
-        self.connection.execute(
-            """
-            INSERT INTO audit_log
-                (audit_id, session_id, idempotency_key, tool_name, arguments_json,
-                 taint_active, decision, rule_triggered, origin_email_id, latency_ms,
-                 created_at, tenant_id, principal_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                entry.audit_id,
-                entry.session_id,
-                entry.idempotency_key,
-                entry.tool_name,
-                canonical_json(entry.arguments),
-                int(entry.taint_active),
-                entry.decision.value,
-                entry.rule_triggered,
-                entry.origin_email_id,
-                entry.latency_ms,
-                entry.created_at,
-                entry.tenant_id,
-                entry.principal_id,
-            ),
-        )
-        self.connection.commit()
+        # Acquire a write lock before reading the previous chain tip to avoid forks.
+        self.connection.execute("BEGIN IMMEDIATE")
+        try:
+            tip = self.connection.execute(
+                "SELECT seq, entry_hash FROM audit_log "
+                "WHERE seq IS NOT NULL ORDER BY seq DESC LIMIT 1"
+            ).fetchone()
+            next_seq = (int(tip["seq"]) + 1) if tip is not None else 1
+            prev_hash = str(tip["entry_hash"]) if tip is not None else GENESIS_HASH
+            entry_hash = _compute_entry_hash(
+                prev_hash,
+                seq=next_seq,
+                audit_id=entry.audit_id,
+                session_id=entry.session_id,
+                tenant_id=entry.tenant_id,
+                idempotency_key=entry.idempotency_key,
+                tool_name=entry.tool_name,
+                arguments_json=args_json,
+                taint_active=int(entry.taint_active),
+                origin_email_id=entry.origin_email_id,
+                created_at=entry.created_at,
+            )
+            self.connection.execute(
+                """
+                INSERT INTO audit_log
+                    (audit_id, session_id, idempotency_key, tool_name, arguments_json,
+                     taint_active, decision, rule_triggered, origin_email_id, latency_ms,
+                     created_at, tenant_id, principal_id, seq, prev_hash, entry_hash)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    entry.audit_id,
+                    entry.session_id,
+                    entry.idempotency_key,
+                    entry.tool_name,
+                    args_json,
+                    int(entry.taint_active),
+                    entry.decision.value,
+                    entry.rule_triggered,
+                    entry.origin_email_id,
+                    entry.latency_ms,
+                    entry.created_at,
+                    entry.tenant_id,
+                    entry.principal_id,
+                    next_seq,
+                    prev_hash,
+                    entry_hash,
+                ),
+            )
+            self.connection.commit()
+        except Exception:
+            self.connection.rollback()
+            raise
+
+    def verify_chain(self) -> dict[str, object]:
+        """Verify continuity and SHA-256 hashes of all chained audit entries."""
+        rows = self.connection.execute(
+            f"SELECT {_SELECT_COLUMNS} FROM audit_log "  # noqa: S608
+            "WHERE seq IS NOT NULL ORDER BY seq ASC"
+        ).fetchall()
+        expected_prev = GENESIS_HASH
+        expected_seq = 1
+        broken: list[dict[str, object]] = []
+        for row in rows:
+            seq = int(row["seq"])
+            if seq != expected_seq:
+                broken.append(
+                    {
+                        "audit_id": row["audit_id"],
+                        "reason": "sequence_gap",
+                        "expected_seq": expected_seq,
+                        "actual_seq": seq,
+                    }
+                )
+            if not hmac.compare_digest(str(row["prev_hash"] or ""), expected_prev):
+                broken.append({"audit_id": row["audit_id"], "reason": "prev_hash_mismatch"})
+            recomputed = _compute_entry_hash(
+                str(row["prev_hash"] or ""),
+                seq=seq,
+                audit_id=row["audit_id"],
+                session_id=row["session_id"],
+                tenant_id=row["tenant_id"] or "tenant_default",
+                idempotency_key=row["idempotency_key"],
+                tool_name=row["tool_name"],
+                arguments_json=row["arguments_json"],
+                taint_active=int(row["taint_active"]),
+                origin_email_id=row["origin_email_id"],
+                created_at=row["created_at"],
+            )
+            if not hmac.compare_digest(recomputed, str(row["entry_hash"] or "")):
+                broken.append({"audit_id": row["audit_id"], "reason": "entry_hash_mismatch"})
+            expected_prev = str(row["entry_hash"] or "")
+            expected_seq = seq + 1
+
+        return {
+            "valid": len(broken) == 0,
+            "checked": len(rows),
+            "broken_at": broken,
+            "tip_hash": expected_prev if rows else GENESIS_HASH,
+        }
 
     def list_for_session(
         self, session_id: str, *, tenant_id: str | None = None
@@ -361,3 +486,21 @@ class AuditLog:
             tenant_id=row["tenant_id"] if "tenant_id" in keys else "tenant_default",
             principal_id=row["principal_id"] if "principal_id" in keys else None,
         )
+
+
+def _cli(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description="Verify LeashGuard audit log hash chain.")
+    parser.add_argument("command", choices=("verify",))
+    parser.add_argument("--db", default="data/leashguard.db")
+    args = parser.parse_args(argv)
+    conn = sqlite3.connect(args.db)
+    try:
+        result = AuditLog(conn).verify_chain()
+    finally:
+        conn.close()
+    print(json.dumps(result, indent=2))
+    return 0 if result["valid"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(_cli(sys.argv[1:]))
