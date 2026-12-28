@@ -1,0 +1,16 @@
+# LeashGuard Implementation Progress
+
+Tracking every milestone from Phase Zero audit through production hardening, with verified test status and PR history.
+
+| Milestone | Scope | Branch / PR | Status | Tests Verified |
+| --- | --- | --- | --- | --- |
+| M0 | Repository audit & baseline checks | `docs/repository-audit` | Completed | Baseline: 229 pytest pass, 28 vitest pass, tsc/build pass |
+| M1 | Config validation, remove `auth_otp.py`, auth/RBAC/tenant isolation, API hardening | Pending | Not started | — |
+| M2 | Centralized `ToolGateway` & production bypass removal | Pending | Not started | — |
+| M3 | Server-authorized Intent Contracts & atomic HITL approvals | Pending | Not started | — |
+| M4 | Database reliability, PostgreSQL support & migrations | Pending | Not started | — |
+| M5 | Provenance & deterministic policy engine hardening | Pending | Not started | — |
+| M6 | Secure connectors, tamper-evident audit log & observability | Pending | Not started | — |
+| M7 | Frontend production upgrade | Pending | Not started | — |
+| M8 | Adversarial evaluation framework & research report | Pending | Not started | — |
+| M9 | Docker, CI/CD hardening & complete documentation | Pending | Not started | — |
