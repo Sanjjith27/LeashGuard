@@ -128,9 +128,10 @@ describe('newIdempotencyKey', () => {
 });
 
 describe('SandboxView presets', () => {
-  it('loads demo preset into email fields on click', () => {
+  it('loads demo preset into email fields on click', async () => {
     vi.stubGlobal('fetch', vi.fn(() => jsonResponse({ status: 'ok', gmail: 'not_configured' })));
     render(<SandboxView contract={CONTRACT} />);
+    await screen.findByText('Connect your Gmail first');
     fireEvent.click(screen.getByRole('button', { name: /Benign email \(control\)/ }));
     expect(screen.getByLabelText('Sender')).toHaveValue('finance@company.com');
     expect(screen.getByLabelText('Subject')).toHaveValue('Q4 budget summary');

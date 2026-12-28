@@ -46,6 +46,16 @@ def seeded_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient
     return client
 
 
+def test_root_returns_service_metadata() -> None:
+    response = TestClient(app).get("/")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["service"] == "leashguard"
+    assert payload["status"] == "ok"
+    assert payload["docs"] == "/docs"
+    assert payload["health"] == "/health"
+
+
 def test_health() -> None:
     response = TestClient(app).get("/health")
     assert response.status_code == 200
@@ -609,7 +619,8 @@ def test_email_otp_full_lifecycle_send_cooldown_attempts_expiry_and_verify(
     # Confirm OTP is NOT stored in plaintext in SQLite.
     with sqlite3.connect(backend.main.DB_PATH) as conn:
         row = conn.execute(
-            "SELECT code_hash FROM email_otps WHERE email = ?", ("alice@example.com",)
+            "SELECT code_hash FROM email_otps WHERE email = ?",
+            ("alice@example.com",),
         ).fetchone()
         assert row is not None
         assert row[0] != code

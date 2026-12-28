@@ -354,6 +354,18 @@ def _require_sandbox_enabled() -> None:
 # ----------------------------------------------------------------------
 
 
+@app.get("/", tags=["ops"])
+def root() -> dict[str, str]:
+    """Return service metadata and discovery links for the API root."""
+    return {
+        "service": "leashguard",
+        "version": app.version,
+        "status": "ok",
+        "docs": "/docs",
+        "health": "/health",
+    }
+
+
 @app.get("/health/live", tags=["ops"])
 def health_live() -> dict[str, str]:
     """Minimal liveness probe confirming the API process is running."""
