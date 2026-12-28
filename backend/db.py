@@ -12,7 +12,9 @@ import os
 import sqlite3
 from pathlib import Path
 
+from backend.approvals import APPROVALS_DDL
 from backend.auth import AUTH_DDL
+from backend.contracts import CONTRACTS_DDL
 from data.seed_data import init_db, seed
 
 
@@ -44,6 +46,8 @@ def initialize(connection: sqlite3.Connection) -> None:
         # In-memory or read-only filesystems cannot enable WAL.
         pass
     connection.executescript(AUTH_DDL)
+    connection.executescript(CONTRACTS_DDL)
+    connection.executescript(APPROVALS_DDL)
     init_db(connection)
     _ensure_tenant_columns(connection)
     if os.getenv("LEASHGUARD_AUTO_SEED", "1") != "0":

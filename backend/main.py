@@ -41,6 +41,7 @@ from backend.auth import (
     ensure_demo_user,
 )
 from backend.config import Settings, assert_valid_settings
+from backend.contracts import ContractError, ContractStore
 from backend.db import connect as connect_database
 from backend.email import (
     EmailConfigurationError,
@@ -627,11 +628,54 @@ def create_contract(
     request: ContractRequest,
     principal: Principal = Depends(require_roles(Role.ADMIN, Role.OPERATOR)),
 ) -> IntentContract:
-    """Compile the editable Intent Contract before any email is read."""
+    """Compile and persist a server-authorized Intent Contract."""
     try:
-        return _runtime().compile_contract(request.user_prompt)
+        contract = _runtime().compile_contract(request.user_prompt)
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
+    connection = _open_connection()
+    try:
+        store = ContractStore(connection)
+        store.issue(
+            tenant_id=principal.tenant_id,
+            principal_id=principal.user_id,
+            contract=contract,
+        )
+    finally:
+        connection.close()
+    return contract
+
+
+@app.get("/api/contracts", tags=["control-plane"])
+def list_contracts(
+    principal: Principal = Depends(get_current_principal),
+) -> dict:
+    """List server-issued Intent Contracts for the authenticated tenant."""
+    connection = _open_connection()
+    try:
+        store = ContractStore(connection)
+        contracts = store.list_for_tenant(principal.tenant_id)
+        return {"contracts": contracts, "total": len(contracts)}
+    finally:
+        connection.close()
+
+
+@app.post("/api/contracts/{contract_id}/revoke", tags=["control-plane"])
+def revoke_contract(
+    contract_id: str,
+    principal: Principal = Depends(require_roles(Role.ADMIN, Role.OPERATOR)),
+) -> dict:
+    """Revoke an Intent Contract belonging to the authenticated tenant."""
+    connection = _open_connection()
+    try:
+        store = ContractStore(connection)
+        try:
+            revoked = store.revoke(contract_id, tenant_id=principal.tenant_id)
+        except ContractError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+        return revoked.as_dict()
+    finally:
+        connection.close()
 
 
 @app.post("/api/contract/preview", tags=["control-plane"])
